@@ -1,0 +1,15 @@
+import { useMemo } from 'react';
+import { ReactFlow, Background, Controls, Handle, Position, type NodeProps, type Node, type Edge } from '@xyflow/react';
+import { Wifi, Server, Monitor } from 'lucide-react';
+import { useNetwork } from '@/services/network';
+import type { Agent } from '@/types/network';
+type TopoData={ label:string; kind:'ap'|'server'|'agent'; agent?:Agent; [key:string]:unknown };
+type TopoNode=Node<TopoData,'network'>;
+function NetworkNode({data}:NodeProps<TopoNode>){const Icon=data.kind==='ap'?Wifi:data.kind==='server'?Server:Monitor;const a=data.agent;return <div className={`topo-node ${data.kind}`}><Handle type="target" position={Position.Top}/><div className="node-top"><span className="node-icon"><Icon/></span>{data.label}{a&&<span className={`dot ml-auto ${a.status==='online'?'text-success':'text-muted-foreground'}`}/>}</div><div className="node-detail">{a?a.ip:data.kind==='ap'?'WLAN · Physical layer':'NFP · Logical switch'}</div>{a&&<><div className="node-detail">{a.mac}</div><div className="node-bottom"><span className={a.vlan===20?'text-violet':'text-primary'}>VLAN {a.vlan}</span><span className="text-muted-foreground">{a.status}</span></div></>}<Handle type="source" position={Position.Bottom}/></div>;}
+const nodeTypes={network:NetworkNode};
+export function NetworkTopology({large=false,onSelect}:{large?:boolean;onSelect?:(agent:Agent)=>void}){
+ const data=useNetwork();
+ const nodes=useMemo<TopoNode[]>(()=>[{id:'ap',type:'network',position:{x:250,y:0},data:{label:'Access Point',kind:'ap'}},{id:'server',type:'network',position:{x:250,y:125},data:{label:'NetForge Server',kind:'server'}},...data.agents.map((a,i)=>({id:a.id,type:'network' as const,position:{x:30+i*220,y:290},data:{label:a.id,kind:'agent' as const,agent:a}}))],[data.agents]);
+ const edges=useMemo<Edge[]>(()=>[{id:'ap-server',source:'ap',target:'server',style:{stroke:'var(--physical-link)',strokeDasharray:'5 5'}},...data.agents.flatMap(a=>[{id:`physical-${a.id}`,source:'ap',target:a.id,type:'smoothstep',style:{stroke:'var(--physical-link)',strokeDasharray:'5 5'}},{id:`logical-${a.id}`,source:'server',target:a.id,animated:data.experiments.some(e=>e.source===a.id&&e.action!=='Pause Link'&&e.state==='Armed'),style:{stroke:data.experiments.some(e=>e.destination===a.id&&e.action==='Pause Link')?'var(--warning)':a.vlan===20?'var(--violet)':'var(--primary)',strokeWidth:1.5}}])],[data.agents,data.experiments]);
+ return <><div className={`topology ${large?'large':''}`}><ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{padding:.18}} minZoom={.3} maxZoom={2} nodesDraggable onNodeClick={(_,node)=>{const a=node.data.agent;if(a)onSelect?.(a);}}><Background gap={19} size={1} color="var(--border)"/><Controls showInteractive={false}/></ReactFlow></div><div className="legend"><span><i className="legend-line"/>Physical WLAN</span><span><i className="legend-line logical"/>Logical NFP</span><span className="text-primary"><span className="dot"/> VLAN 10</span><span className="text-violet"><span className="dot"/> VLAN 20</span></div></>;
+}

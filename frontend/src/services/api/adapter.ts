@@ -1,0 +1,8 @@
+import { createMockSnapshot } from '../mock/fixtures';
+import type { NetworkService, NetworkSnapshot, NetworkCommand } from '@/types/network';
+// PROVISIONAL integration seam only. The Python team must confirm paths and schema.
+export function createApiService(baseUrl: string): NetworkService {
+ let snapshot:NetworkSnapshot={...createMockSnapshot(),agents:[],vlans:[],macTable:[],frames:[],events:[],transfers:[],experiments:[],messages:[],metrics:{connectedAgents:0,frames:0,rtt:null,throughput:null,retransmissions:0,crcErrors:0,dropped:0,activeTransfers:0,history:[]},connection:'disconnected',session:'Unavailable',uptime:'Unavailable',updatedAt:'Unavailable'};
+ const listeners=new Set<()=>void>();
+ return {isMock:false,getSnapshot:()=>snapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},refresh:async()=>{if(!baseUrl)throw new Error('Configure an API URL before connecting.');const response=await fetch(`${baseUrl.replace(/\/$/,'')}/snapshot`);if(!response.ok)throw new Error(`API returned ${response.status}`);snapshot=await response.json() as NetworkSnapshot;listeners.forEach(fn=>fn());},dispatch:async(command:NetworkCommand)=>{if(!baseUrl)return {success:false,message:'API URL is not configured. The Python backend is not connected.'};try{const response=await fetch(`${baseUrl.replace(/\/$/,'')}/commands`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command)});if(!response.ok)throw new Error(`API returned ${response.status}`);return {success:true,message:'Command submitted to configured API.'};}catch(error){return {success:false,message:error instanceof Error?error.message:'Connection failed'};}}};
+}

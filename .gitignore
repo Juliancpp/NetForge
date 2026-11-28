@@ -1,0 +1,40 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+dist/
+.output/
+.vite/
+.tanstack/
+coverage/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Database
+*.db
+*.sqlite3
+data/
+
+# IDE
+.idea/
+.vscode/
+
+# Testing
+.coverage
+htmlcov/
+
+# System
+.DS_Store
+*.log
+
+# Generated frontend files
+.wrangler/
