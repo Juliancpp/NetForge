@@ -10,33 +10,102 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AgentRouteImport } from './routes/agent'
+import { Route as ServerRouteImport } from './routes/server'
+import { Route as AgentIndexRouteImport } from './routes/agent/index'
+import { Route as AgentSectionRouteImport } from './routes/agent/$section'
+import { Route as ServerIndexRouteImport } from './routes/server.index'
+import { Route as ServerSectionRouteImport } from './routes/server.$section'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AgentRoute = AgentRouteImport.update({
+  id: '/agent',
+  path: '/agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServerRoute = ServerRouteImport.update({
+  id: '/server',
+  path: '/server',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentIndexRoute = AgentIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AgentRoute,
+} as any)
+const AgentSectionRoute = AgentSectionRouteImport.update({
+  id: '/$section',
+  path: '/$section',
+  getParentRoute: () => AgentRoute,
+} as any)
+const ServerIndexRoute = ServerIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ServerRoute,
+} as any)
+const ServerSectionRoute = ServerSectionRouteImport.update({
+  id: '/$section',
+  path: '/$section',
+  getParentRoute: () => ServerRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/agent': typeof AgentRouteWithChildren
+  '/server': typeof ServerRouteWithChildren
+  '/agent/$section': typeof AgentSectionRoute
+  '/server/$section': typeof ServerSectionRoute
+  '/agent/': typeof AgentIndexRoute
+  '/server/': typeof ServerIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/agent/$section': typeof AgentSectionRoute
+  '/server/$section': typeof ServerSectionRoute
+  '/agent': typeof AgentIndexRoute
+  '/server': typeof ServerIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/agent': typeof AgentRouteWithChildren
+  '/server': typeof ServerRouteWithChildren
+  '/agent/$section': typeof AgentSectionRoute
+  '/server/$section': typeof ServerSectionRoute
+  '/agent/': typeof AgentIndexRoute
+  '/server/': typeof ServerIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/agent'
+    | '/server'
+    | '/agent/$section'
+    | '/server/$section'
+    | '/agent/'
+    | '/server/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/agent/$section' | '/server/$section' | '/agent' | '/server'
+  id:
+    | '__root__'
+    | '/'
+    | '/agent'
+    | '/server'
+    | '/agent/$section'
+    | '/server/$section'
+    | '/agent/'
+    | '/server/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AgentRoute: typeof AgentRouteWithChildren
+  ServerRoute: typeof ServerRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +117,80 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/agent': {
+      id: '/agent'
+      path: '/agent'
+      fullPath: '/agent'
+      preLoaderRoute: typeof AgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/server': {
+      id: '/server'
+      path: '/server'
+      fullPath: '/server'
+      preLoaderRoute: typeof ServerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agent/': {
+      id: '/agent/'
+      path: '/'
+      fullPath: '/agent/'
+      preLoaderRoute: typeof AgentIndexRouteImport
+      parentRoute: typeof AgentRoute
+    }
+    '/agent/$section': {
+      id: '/agent/$section'
+      path: '/$section'
+      fullPath: '/agent/$section'
+      preLoaderRoute: typeof AgentSectionRouteImport
+      parentRoute: typeof AgentRoute
+    }
+    '/server/': {
+      id: '/server/'
+      path: '/'
+      fullPath: '/server/'
+      preLoaderRoute: typeof ServerIndexRouteImport
+      parentRoute: typeof ServerRoute
+    }
+    '/server/$section': {
+      id: '/server/$section'
+      path: '/$section'
+      fullPath: '/server/$section'
+      preLoaderRoute: typeof ServerSectionRouteImport
+      parentRoute: typeof ServerRoute
+    }
   }
 }
 
+interface AgentRouteChildren {
+  AgentSectionRoute: typeof AgentSectionRoute
+  AgentIndexRoute: typeof AgentIndexRoute
+}
+
+const AgentRouteChildren: AgentRouteChildren = {
+  AgentSectionRoute: AgentSectionRoute,
+  AgentIndexRoute: AgentIndexRoute,
+}
+
+const AgentRouteWithChildren = AgentRoute._addFileChildren(AgentRouteChildren)
+
+interface ServerRouteChildren {
+  ServerSectionRoute: typeof ServerSectionRoute
+  ServerIndexRoute: typeof ServerIndexRoute
+}
+
+const ServerRouteChildren: ServerRouteChildren = {
+  ServerSectionRoute: ServerSectionRoute,
+  ServerIndexRoute: ServerIndexRoute,
+}
+
+const ServerRouteWithChildren =
+  ServerRoute._addFileChildren(ServerRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AgentRoute: AgentRouteWithChildren,
+  ServerRoute: ServerRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

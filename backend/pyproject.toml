@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netforge"
+version = "0.1.0"
+description = "NetForge distributed network laboratory backend"
+readme = { text = "# NetForge\n\nDistributed network laboratory backend.", content-type = "text/markdown" }
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.165,<0.166",
+  "python-multipart>=0.0.34,<1",
+  "pydantic>=2.14,<3",
+  "uvicorn[standard]>=0.54,<0.55",
+  "websockets>=17.4,<18",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx>=0.29,<0.30",
+  "pytest>=9.2,<10",
+  "pytest-asyncio>=1.5,<2",
+  "ruff>=0.17,<0.18",
+]
+
+[tool.setuptools]
+packages = ["netforge", "netforge.agent", "netforge.agent.api", "netforge.protocol", "netforge.server", "netforge.server.api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["netforge", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

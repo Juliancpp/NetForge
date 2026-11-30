@@ -1,8 +1,9 @@
-# Screen Scene Page Forge
+# NetForge Frontend
 
-Implement exactly the screenshot and nothing else
+Frontend for the NetForge distributed computer-network laboratory (CMP 4005, USFQ).
+Phase 01 provides a navigable, dark engineering workspace backed by clearly labeled demo fixtures; it does not connect to the Python backend or perform network operations.
 
-This project was built with [Lovable](https://lovable.dev).
+This project was initially generated with [Lovable](https://lovable.dev).
 
 ## Build with Lovable
 
@@ -22,3 +23,10 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+Open `http://localhost:5173`. The primary routes are `/`, `/server`, and `/agent`.
+
+## Remaining external integration
+
+- `@lovable.dev/vite-tanstack-config` remains in use for the TanStack Start/Vite integration and Lovable-compatible error reporting. No Lovable connector, Supabase service, cloud database, or secret is used by the recovered UI.
+- The application defaults to the typed mock adapter. Set `VITE_USE_MOCK_DATA=false` only after the Python team provides the documented API contract and an explicit `VITE_SERVER_API_URL`; this integration seam is intentionally incomplete.

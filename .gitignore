@@ -23,6 +23,7 @@ coverage/
 *.db
 *.sqlite3
 data/
+.netforge-agent/
 
 # IDE
 .idea/
@@ -31,6 +32,7 @@ data/
 # Testing
 .coverage
 htmlcov/
+.netforge-evidence/
 
 # System
 .DS_Store
