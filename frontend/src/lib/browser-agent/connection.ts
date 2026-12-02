@@ -69,6 +69,9 @@ export function resolveBrowserAgentConfig(
   const resolved: ResolvedBrowserAgentConfig = {
     serverWebSocketUrl,
     serverRestUrl,
+    admissionTicket: config.admissionTicket ?? null,
+    admissionTicketExpiresInMs: config.admissionTicketExpiresInMs ?? null,
+    requestAdmissionTicket: config.requestAdmissionTicket ?? null,
     registrationTimeoutMs: config.registrationTimeoutMs ?? 5_000,
     ackTimeoutMs: config.ackTimeoutMs ?? 1_000,
     maxRetransmissions: config.maxRetransmissions ?? 3,
@@ -142,6 +145,17 @@ function validateResolvedConfig(config: ResolvedBrowserAgentConfig): void {
     config.telemetryTransmissionLimit > 64
   )
     throw new RangeError("telemetryTransmissionLimit must be between 1 and 64");
+  if (
+    config.admissionTicket !== null &&
+    (config.admissionTicket.length < 32 || config.admissionTicket.length > 256)
+  )
+    throw new RangeError("admissionTicket must contain 32-256 characters");
+  if (
+    config.admissionTicketExpiresInMs !== null &&
+    (!Number.isFinite(config.admissionTicketExpiresInMs) ||
+      config.admissionTicketExpiresInMs <= 0)
+  )
+    throw new RangeError("admissionTicketExpiresInMs must be positive");
   if (typeof config.fetch !== "function")
     throw new Error(
       "fetch is unavailable; inject a browser-compatible implementation",

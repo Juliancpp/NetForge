@@ -185,6 +185,7 @@ function mapNode(node: ServerSnapshotDto["nodes"][number]): Agent {
     sessionId: node.session_id,
     connectedMonotonic: node.connected_monotonic,
     lastHeartbeatMonotonic: node.last_heartbeat_monotonic,
+    clientType: node.client_type ?? "unknown",
   };
 }
 

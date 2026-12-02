@@ -19,13 +19,15 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).toBe("/");
   });
 
-  it("matches the Server Overview and Agent Workspace routes", () => {
+  it("matches the Server Overview, Classroom Join, and Agent Workspace routes", () => {
     expect(router().matchRoutes("/server").at(-1)?.routeId).toBe("/server/");
     expect(router().matchRoutes("/agent").at(-1)?.routeId).toBe("/agent/");
+    expect(router().matchRoutes("/join").at(-1)?.routeId).toBe("/join");
   });
 
   it("matches every available workspace section without falling back to not found", () => {
     const paths = [
+      "/server/classroom",
       "/server/topology",
       "/server/agents",
       "/server/mac-table",

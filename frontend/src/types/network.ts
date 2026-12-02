@@ -19,6 +19,7 @@ export interface Agent {
   sessionId?: string;
   connectedMonotonic?: number;
   lastHeartbeatMonotonic?: number;
+  clientType?: "browser" | "native" | "unknown";
 }
 export interface VLAN {
   id: number;

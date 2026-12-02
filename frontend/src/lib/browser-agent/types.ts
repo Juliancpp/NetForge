@@ -152,10 +152,22 @@ export interface BrowserWebSocketLike {
 
 export type BrowserWebSocketFactory = (url: string) => BrowserWebSocketLike;
 
+export interface BrowserAdmissionTicket {
+  readonly ticket: string;
+  readonly expiresInSeconds?: number | undefined;
+}
+
+export type AdmissionTicketProvider = () => Promise<
+  string | BrowserAdmissionTicket
+>;
+
 export interface BrowserAgentConfig {
-  readonly serverWebSocketUrl?: string;
-  readonly serverRestUrl?: string;
-  readonly registrationTimeoutMs?: number;
+  readonly serverWebSocketUrl?: string | undefined;
+  readonly serverRestUrl?: string | undefined;
+  readonly admissionTicket?: string | undefined;
+  readonly admissionTicketExpiresInMs?: number | undefined;
+  readonly requestAdmissionTicket?: AdmissionTicketProvider | undefined;
+  readonly registrationTimeoutMs?: number | undefined;
   readonly ackTimeoutMs?: number;
   readonly maxRetransmissions?: number;
   readonly reconnectInitialDelayMs?: number;
@@ -179,6 +191,9 @@ export interface BrowserAgentConfig {
 export interface ResolvedBrowserAgentConfig {
   readonly serverWebSocketUrl: string | null;
   readonly serverRestUrl: string | null;
+  readonly admissionTicket: string | null;
+  readonly admissionTicketExpiresInMs: number | null;
+  readonly requestAdmissionTicket: AdmissionTicketProvider | null;
   readonly registrationTimeoutMs: number;
   readonly ackTimeoutMs: number;
   readonly maxRetransmissions: number;

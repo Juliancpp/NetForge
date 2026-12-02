@@ -23,6 +23,7 @@ class RegisteredNode:
     status: NodeStatus
     connected_monotonic: float
     last_heartbeat_monotonic: float
+    client_type: str = "unknown"
 
     def public(self) -> dict[str, object]:
         from netforge.protocol.addressing import mac_to_text
@@ -36,6 +37,7 @@ class RegisteredNode:
             "status": self.status,
             "connected_monotonic": self.connected_monotonic,
             "last_heartbeat_monotonic": self.last_heartbeat_monotonic,
+            "client_type": self.client_type,
         }
 
 

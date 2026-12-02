@@ -6,6 +6,11 @@ a deliberately simulated application-layer protocol.
 
 ## Current phase
 
+La rama Classroom Edition reutiliza el Browser Agent validado para ofrecer `/join`
+en una WLAN controlada, con admisión Server-side, workspace de mensajes NFP y una
+sección docente con QR y participantes reales. Instalación, launcher, seguridad y
+limitaciones están en [docs/classroom.md](docs/classroom.md).
+
 F09-E prepares the integrated system as a Release Candidate for manual validation.
 The real-data dashboards cover switching, VLAN administration, ARQ, fault injection,
 file transfer, distributed telemetry and SQLite history. Fixtures remain available

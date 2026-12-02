@@ -44,6 +44,8 @@ export const helloSchema = z.object({
   type: z.literal("HELLO"),
   node_id: nodeIdSchema,
   virtual_mac: virtualMacSchema,
+  client_type: z.enum(["native", "browser", "unknown"]).optional(),
+  admission_ticket: z.string().min(32).max(256).optional(),
 });
 
 export const helloAckSchema = z

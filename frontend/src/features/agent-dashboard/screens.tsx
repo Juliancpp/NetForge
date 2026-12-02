@@ -20,6 +20,7 @@ import {
 } from "@/components/shared/ui";
 import { NetworkChart } from "@/components/charts/network-chart";
 import { PersistenceHealth } from "@/components/workspace/persistence-health";
+import { AgentUnavailableNotice } from "@/features/workspace/screens";
 import { ApiError } from "@/lib/api/errors";
 import { agentActions } from "@/services/agent-actions";
 import { useNetwork } from "@/services/network";
@@ -119,7 +120,7 @@ export function ConnectionScreen() {
         description="Control the local Agent's real NFP WebSocket session."
       />
       {data.connectivity.agentError && (
-        <Notice>{data.connectivity.agentError}</Notice>
+        <AgentUnavailableNotice error={data.connectivity.agentError} />
       )}
       <div className="overview-grid">
         <Section title="Connection controls" icon={<Cable />}>

@@ -81,6 +81,10 @@ export class BrowserAgentEngine {
   #connectionGeneration = 0;
   #desiredConnection = false;
   #disposed = false;
+  #pendingAdmissionTicket: string | null = null;
+  #pendingAdmissionExpiresAt: number | null = null;
+  #admissionRejectedCount = 0;
+  #refreshingAdmissionGeneration: number | null = null;
   #sequenceNumber = 0;
   #eventSequence = 0;
   #telemetrySequence = 0;
@@ -110,6 +114,12 @@ export class BrowserAgentEngine {
     this.#config = resolveBrowserAgentConfig(config);
     this.#serverWebSocketUrl = this.#config.serverWebSocketUrl;
     this.#serverRestUrl = this.#config.serverRestUrl;
+    this.#pendingAdmissionTicket = this.#config.admissionTicket;
+    this.#pendingAdmissionExpiresAt =
+      this.#config.admissionTicket !== null &&
+      this.#config.admissionTicketExpiresInMs !== null
+        ? this.#config.scheduler.now() + this.#config.admissionTicketExpiresInMs
+        : null;
     this.#reconnectDelayMs = this.#config.reconnectInitialDelayMs;
     this.#receiver = new BrowserFrameReceiver(this.#config.deduplicationLimit);
     this.#metrics = new BrowserAgentMetrics(this.#config.timingSampleLimit);
@@ -181,6 +191,7 @@ export class BrowserAgentEngine {
       ? validateServerRestUrl(options.serverRestUrl)
       : (this.#serverRestUrl ?? deriveServerRestUrl(this.#serverWebSocketUrl));
     this.#desiredConnection = true;
+    this.#admissionRejectedCount = 0;
     const connecting = new Promise<BrowserAgentSnapshot>((resolve, reject) => {
       this.#resolveConnect = resolve;
       this.#rejectConnect = reject;
@@ -193,6 +204,8 @@ export class BrowserAgentEngine {
   async disconnect(): Promise<void> {
     if (this.#disposed) return;
     this.#desiredConnection = false;
+    this.#admissionRejectedCount = 0;
+    this.#clearPendingTicket();
     this.#connectionGeneration += 1;
     this.#clearReconnect();
     this.#stopSessionResources("session closed");
@@ -315,6 +328,98 @@ export class BrowserAgentEngine {
       generation,
       serverWebSocketUrl: this.#serverWebSocketUrl,
     });
+    if (this.#isPendingTicketExpired()) {
+      this.#clearPendingTicket();
+      this.#emit("ADMISSION_EXPIRED", { generation });
+      if (!this.#config.requestAdmissionTicket) {
+        this.#failAdmissionPermanently(
+          new BrowserAgentRegistrationError("admission ticket expired"),
+        );
+        return;
+      }
+    }
+    if (
+      this.#pendingAdmissionTicket === null &&
+      this.#config.requestAdmissionTicket
+    ) {
+      void this.#refreshTicketAndOpen(generation, reconnecting);
+      return;
+    }
+    this.#createAndBindSocket(generation);
+  }
+
+  async #refreshTicketAndOpen(
+    generation: number,
+    reconnecting: boolean,
+  ): Promise<void> {
+    const provider = this.#config.requestAdmissionTicket;
+    if (!provider) return;
+    this.#refreshingAdmissionGeneration = generation;
+    try {
+      const next = await provider();
+      if (this.#refreshingAdmissionGeneration === generation)
+        this.#refreshingAdmissionGeneration = null;
+      if (
+        generation !== this.#connectionGeneration ||
+        !this.#desiredConnection ||
+        this.#disposed
+      )
+        return;
+      const ticket = typeof next === "string" ? next : next.ticket;
+      if (ticket.length < 32 || ticket.length > 256)
+        throw new BrowserAgentRegistrationError(
+          "admission ticket must contain 32-256 characters",
+        );
+      const expiresInMs =
+        typeof next === "string" || next.expiresInSeconds === undefined
+          ? null
+          : next.expiresInSeconds * 1_000;
+      if (
+        expiresInMs !== null &&
+        (!Number.isFinite(expiresInMs) || expiresInMs <= 0)
+      )
+        throw new BrowserAgentRegistrationError(
+          "admission ticket expiration must be positive",
+        );
+      this.#pendingAdmissionTicket = ticket;
+      this.#pendingAdmissionExpiresAt =
+        expiresInMs !== null
+          ? this.#config.scheduler.now() + expiresInMs
+          : null;
+      this.#emit("ADMISSION_REFRESHED", { reconnecting });
+      this.#createAndBindSocket(generation);
+    } catch (error) {
+      if (this.#refreshingAdmissionGeneration === generation)
+        this.#refreshingAdmissionGeneration = null;
+      if (
+        generation !== this.#connectionGeneration ||
+        !this.#desiredConnection ||
+        this.#disposed
+      )
+        return;
+      const status =
+        typeof error === "object" &&
+        error !== null &&
+        "status" in error &&
+        typeof error.status === "number"
+          ? error.status
+          : null;
+      if (status === 403 || !reconnecting) {
+        this.#failAdmissionPermanently(error);
+        return;
+      }
+      this.#emit("ADMISSION_RETRY_SCHEDULED", { error: errorText(error) });
+      this.#handleConnectionLost(generation, errorText(error));
+    }
+  }
+
+  #createAndBindSocket(generation: number): void {
+    if (
+      generation !== this.#connectionGeneration ||
+      !this.#desiredConnection ||
+      !this.#serverWebSocketUrl
+    )
+      return;
     let socket: BrowserWebSocketLike;
     try {
       socket = this.#config.webSocketFactory(this.#serverWebSocketUrl);
@@ -360,6 +465,36 @@ export class BrowserAgentEngine {
   }
 
   #beginHandshake(socket: BrowserWebSocketLike, generation: number): void {
+    if (this.#isPendingTicketExpired()) {
+      this.#clearPendingTicket();
+      this.#emit("ADMISSION_EXPIRED", { generation });
+      if (
+        this.#config.requestAdmissionTicket &&
+        this.#admissionRejectedCount < 1
+      ) {
+        this.#admissionRejectedCount += 1;
+        detachWebSocket(socket);
+        this.#socket = null;
+        socket.close(1000, "admission ticket expired");
+        clearSession(
+          this.#sessionState,
+          BrowserAgentConnectionState.RECONNECTING,
+          "admission ticket expired",
+        );
+        this.#scheduleReconnect();
+        return;
+      }
+      const error = new BrowserAgentRegistrationError(
+        "admission ticket expired",
+      );
+      detachWebSocket(socket);
+      this.#socket = null;
+      socket.close(1000, "admission ticket expired");
+      this.#failAdmissionPermanently(error);
+      return;
+    }
+    const admissionTicket = this.#pendingAdmissionTicket;
+    this.#clearPendingTicket();
     this.#sessionState.connectionState =
       BrowserAgentConnectionState.HANDSHAKING;
     const requestId = generateUuid();
@@ -372,6 +507,8 @@ export class BrowserAgentEngine {
           protocol_version: 1,
           node_id: this.identity.nodeId,
           virtual_mac: this.identity.virtualMac,
+          client_type: "browser",
+          ...(admissionTicket ? { admission_ticket: admissionTicket } : {}),
         }),
       );
     } catch (error) {
@@ -412,7 +549,7 @@ export class BrowserAgentEngine {
       throw new BrowserAgentDisconnectedError(
         "binary frame received before HELLO_ACK",
       );
-    this.#receiveBinary(raw);
+    this.#receiveBinary(raw, generation);
   }
 
   #receiveControl(
@@ -452,9 +589,35 @@ export class BrowserAgentEngine {
         this.#sessionState.connectionState ===
         BrowserAgentConnectionState.HANDSHAKING
       ) {
+        this.#clearRegistrationTimer();
+        if (
+          message.code === "ADMISSION_REJECTED" &&
+          this.#config.requestAdmissionTicket &&
+          this.#admissionRejectedCount < 1
+        ) {
+          this.#admissionRejectedCount += 1;
+          detachWebSocket(socket);
+          this.#socket = null;
+          socket.close(1000, "admission ticket rejected");
+          clearSession(
+            this.#sessionState,
+            BrowserAgentConnectionState.RECONNECTING,
+            error.message,
+          );
+          this.#scheduleReconnect();
+          return;
+        }
         this.#desiredConnection = false;
+        detachWebSocket(socket);
+        this.#socket = null;
         this.#settleConnectFailure(error);
+        clearSession(
+          this.#sessionState,
+          BrowserAgentConnectionState.DISCONNECTED,
+          error.message,
+        );
         socket.close(1000, "registration rejected");
+        this.#emit("CONNECTION_LOST", { reason: error.message });
       }
       return;
     }
@@ -488,6 +651,7 @@ export class BrowserAgentEngine {
     this.#sessionState.lastError = null;
     this.#sequenceNumber = 0;
     this.#telemetrySequence = 0;
+    this.#admissionRejectedCount = 0;
     this.#reconnectDelayMs = this.#config.reconnectInitialDelayMs;
     this.#handshakeRequestId = null;
     this.#receiver.clearSession();
@@ -548,8 +712,9 @@ export class BrowserAgentEngine {
     );
   }
 
-  #receiveBinary(raw: Uint8Array): void {
-    const session = this.#sessionState.session!;
+  #receiveBinary(raw: Uint8Array, generation: number): void {
+    const session = this.#sessionState.session;
+    if (generation !== this.#connectionGeneration || !session) return;
     let result: ReceiverResult;
     try {
       result = this.#receiver.receive(
@@ -559,6 +724,8 @@ export class BrowserAgentEngine {
         this.#config.scheduler.now(),
       );
     } catch (error) {
+      if (this.#refreshingAdmissionGeneration === generation)
+        this.#refreshingAdmissionGeneration = null;
       if (error instanceof CrcMismatchError) {
         this.#metrics.increment("crc_errors");
         this.#emit("CRC_ERROR", { error: error.message });
@@ -825,6 +992,33 @@ export class BrowserAgentEngine {
     this.#sessionState.session = null;
   }
 
+  #clearPendingTicket(): void {
+    this.#pendingAdmissionTicket = null;
+    this.#pendingAdmissionExpiresAt = null;
+  }
+
+  #isPendingTicketExpired(): boolean {
+    return (
+      this.#pendingAdmissionTicket !== null &&
+      this.#pendingAdmissionExpiresAt !== null &&
+      this.#config.scheduler.now() >= this.#pendingAdmissionExpiresAt
+    );
+  }
+
+  #failAdmissionPermanently(error: unknown): void {
+    const message = errorText(error);
+    this.#desiredConnection = false;
+    this.#clearPendingTicket();
+    this.#stopSessionResources("admission rejected");
+    clearSession(
+      this.#sessionState,
+      BrowserAgentConnectionState.DISCONNECTED,
+      message,
+    );
+    this.#emit("ADMISSION_FAILED", { error: message, permanent: true });
+    this.#settleConnectFailure(error);
+  }
+
   #discoveryUrl(): string | null {
     return this.#serverRestUrl ? `${this.#serverRestUrl}/nodes` : null;
   }
@@ -972,7 +1166,11 @@ export class BrowserAgentEngine {
                 });
               },
             );
-        } else if (!this.#socket && this.#reconnectTimer === null) {
+        } else if (
+          !this.#socket &&
+          this.#reconnectTimer === null &&
+          this.#refreshingAdmissionGeneration !== this.#connectionGeneration
+        ) {
           this.#reconnectDelayMs = this.#config.reconnectInitialDelayMs;
           this.#scheduleReconnect();
         }

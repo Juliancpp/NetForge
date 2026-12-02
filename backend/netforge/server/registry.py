@@ -33,9 +33,16 @@ class NodeRegistry:
         self._session_by_mac: dict[bytes, UUID] = {}
         self._lock = asyncio.Lock()
 
-    async def register(self, hello: Hello, remote_ip: str | None) -> RegisteredNode:
+    async def register(
+        self, hello: Hello, remote_ip: str | None, *, max_sessions: int | None = None
+    ) -> RegisteredNode:
         mac = mac_to_bytes(hello.virtual_mac)
         async with self._lock:
+            online_count = sum(
+                node.status is NodeStatus.ONLINE for node in self._nodes_by_session.values()
+            )
+            if max_sessions is not None and online_count >= max_sessions:
+                raise RegistryError("maximum concurrent session limit reached")
             if hello.node_id in self._session_by_node_id or mac in self._session_by_mac:
                 raise DuplicateIdentityError("node ID or virtual MAC is already online")
             now = monotonic()
@@ -48,6 +55,7 @@ class NodeRegistry:
                 status=NodeStatus.ONLINE,
                 connected_monotonic=now,
                 last_heartbeat_monotonic=now,
+                client_type=hello.client_type or "unknown",
             )
             self._nodes_by_session[node.session_id] = node
             self._session_by_node_id[node.node_id] = node.session_id

@@ -2,6 +2,7 @@ import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { Menu, Network } from "lucide-react";
 import { useState } from "react";
 import { Badge, DemoBadge } from "@/components/shared/ui";
+import { AgentUnavailableNotice } from "@/features/workspace/screens";
 import { useNetwork } from "@/services/network";
 import {
   agentTitle,
@@ -97,6 +98,12 @@ export function WorkspaceLayout({
           </button>
         </header>
         <main className={`page ${kind === "agent" ? "agent-page" : ""}`}>
+          {kind === "agent" &&
+            data.connectivity.agentError &&
+            section !== "" &&
+            section !== "connection" && (
+              <AgentUnavailableNotice error={data.connectivity.agentError} />
+            )}
           <Outlet />
         </main>
       </div>

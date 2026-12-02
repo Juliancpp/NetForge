@@ -1,5 +1,7 @@
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
+  ArrowRight,
   Cable,
   FileText,
   GitBranch,
@@ -92,6 +94,33 @@ export function PendingScreen({
   );
 }
 
+export function AgentUnavailableNotice({
+  error,
+  note,
+}: {
+  error: string;
+  note?: string | undefined;
+}) {
+  return (
+    <Notice>
+      <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+        <span>
+          {error}
+          {note ? ` ${note}` : ""} This interface requires a local Python Agent
+          service.
+        </span>
+        <Link
+          to="/join"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-current px-3 py-1 font-medium text-foreground hover:bg-secondary"
+        >
+          Join Classroom in browser
+          <ArrowRight size={14} />
+        </Link>
+      </div>
+    </Notice>
+  );
+}
+
 export function AgentOverview() {
   const data = useNetwork();
   const identity = data.agentIdentity;
@@ -102,9 +131,10 @@ export function AgentOverview() {
         description="Live state reported by the local NetForge Agent."
       />
       {data.connectivity.agentError && (
-        <Notice>
-          {data.connectivity.agentError} No synthetic Agent data is shown.
-        </Notice>
+        <AgentUnavailableNotice
+          error={data.connectivity.agentError}
+          note="No synthetic Agent data is shown."
+        />
       )}
       <div className="overview-grid">
         <Section title="Connection state" icon={<Cable />}>

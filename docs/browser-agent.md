@@ -388,14 +388,20 @@ ejecutar la secuencia completa anterior.
 
 ## Limitaciones pendientes
 
+La integración Classroom añade `/join`, tickets de admisión ligados a identidad y
+metadata HELLO opcional. Consulta [Classroom Edition](classroom.md). Esto no cambia el
+header NFP ni convierte Origin en autenticación.
+
 - El harness no es la UI Join ni el Classroom Dashboard.
 - FILE cuenta con codecs W1, pero W2 no implementa hashing, transferencia completa
   ni almacenamiento del navegador; sus frames se descartan sin ACK.
 - La identidad no se persiste por defecto y una recarga crea otra instancia. El hook
   `IdentityStore` queda listo para una política posterior.
 - No hay garantía de heartbeat durante suspensión prolongada de pestañas.
-- El Server actual no autentica criptográficamente Browser Agents ni aplica una
-  allowlist de Origin WebSocket.
+- El Server actual no autentica criptográficamente Browser Agents; en modo
+  predeterminado (`classroom_enabled=false`) tampoco aplica una allowlist de `Origin`
+  WebSocket (en Classroom Edition sí se exige allowlist de `Origin` y ticket de
+  admisión de un solo uso).
 - No hay soporte de ejecución offline ni Service Worker.
 - El JSON no puede expresar contadores por encima de `Number.MAX_SAFE_INTEGER` sin
   cambiar su representación; el protocolo Python actual usa números JSON.

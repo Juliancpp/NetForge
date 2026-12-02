@@ -267,6 +267,140 @@ function incomingData(
 }
 
 describe("Browser Agent connection lifecycle", () => {
+  it("binds classroom admission metadata to HELLO without exposing it in snapshots", async () => {
+    const ticket = "a".repeat(43);
+    const rig = createRig({ admissionTicket: ticket });
+    const connecting = rig.engine.connect();
+    const socket = rig.sockets[0]!;
+    socket.open();
+    const hello = decodeControl(socket.sent[0] as string);
+    expect(hello).toMatchObject({
+      type: "HELLO",
+      client_type: "browser",
+      admission_ticket: ticket,
+    });
+    expect(JSON.stringify(rig.engine.getSnapshot())).not.toContain(ticket);
+    socket.close(1000, "test complete");
+    await expect(connecting).rejects.toBeDefined();
+    await rig.engine.dispose();
+  });
+
+  it("requests a fresh admission ticket on reconnect instead of reusing a consumed ticket", async () => {
+    const firstTicket = "a".repeat(43);
+    const secondTicket = "b".repeat(43);
+    const requests = vi.fn(async () => ({
+      ticket: secondTicket,
+      expiresInSeconds: 60,
+    }));
+    const rig = createRig({
+      admissionTicket: firstTicket,
+      admissionTicketExpiresInMs: 60_000,
+      requestAdmissionTicket: requests,
+    });
+    const firstSocket = await connectRig(rig);
+    expect(decodeControl(firstSocket.sent[0] as string)).toMatchObject({
+      type: "HELLO",
+      admission_ticket: firstTicket,
+    });
+    firstSocket.close(1006, "lost");
+    rig.scheduler.advance(50);
+    await flush();
+    expect(requests).toHaveBeenCalledTimes(1);
+    const replacement = rig.sockets[1]!;
+    replacement.open();
+    const reconnectHello = decodeControl(replacement.sent[0] as string);
+    expect(reconnectHello).toMatchObject({
+      type: "HELLO",
+      admission_ticket: secondTicket,
+    });
+    expect(JSON.stringify(rig.engine.getSnapshot())).not.toContain(secondTicket);
+    await rig.engine.dispose();
+  });
+
+  it("discards an expired initial ticket and requests a new admission before HELLO", async () => {
+    const expiredTicket = "c".repeat(43);
+    const freshTicket = "d".repeat(43);
+    const requests = vi.fn(async () => ({
+      ticket: freshTicket,
+      expiresInSeconds: 60,
+    }));
+    const rig = createRig({
+      admissionTicket: expiredTicket,
+      admissionTicketExpiresInMs: 1_000,
+      requestAdmissionTicket: requests,
+    });
+    rig.scheduler.advance(1_000);
+    const connecting = rig.engine.connect();
+    await flush();
+    expect(requests).toHaveBeenCalledTimes(1);
+    const socket = rig.sockets[0]!;
+    socket.open();
+    const hello = decodeControl(socket.sent[0] as string);
+    expect(hello).toMatchObject({
+      type: "HELLO",
+      admission_ticket: freshTicket,
+    });
+    socket.message(
+      encodeControl({
+        type: "HELLO_ACK",
+        request_id: hello.request_id,
+        protocol_version: 1,
+        session_id: SESSION_A,
+        node_id: "BROWSER-A",
+        virtual_mac: MAC_A,
+        vlan_id: 10,
+        heartbeat_interval_s: 5,
+        offline_timeout_s: 15,
+      }),
+    );
+    await expect(connecting).resolves.toMatchObject({
+      connectionState: BrowserAgentConnectionState.CONNECTED,
+    });
+    await rig.engine.dispose();
+  });
+
+  it("stops reconnecting when ticket refresh fails with HTTP 403", async () => {
+    const firstTicket = "e".repeat(43);
+    const requests = vi.fn(async () => {
+      throw Object.assign(new Error("invalid classroom admission code"), {
+        status: 403,
+      });
+    });
+    const rig = createRig({
+      admissionTicket: firstTicket,
+      admissionTicketExpiresInMs: 60_000,
+      requestAdmissionTicket: requests,
+    });
+    const socket = await connectRig(rig);
+    socket.close(1006, "lost");
+    rig.scheduler.advance(50);
+    await flush();
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(rig.sockets).toHaveLength(1);
+    expect(rig.engine.getSnapshot().connectionState).toBe(
+      BrowserAgentConnectionState.DISCONNECTED,
+    );
+    expect(rig.engine.getSnapshot().lastError).toBe(
+      "invalid classroom admission code",
+    );
+    await rig.engine.dispose();
+  });
+
+  it("rejects an expired static ticket without sending it in HELLO", async () => {
+    const expiredTicket = "f".repeat(43);
+    const rig = createRig({
+      admissionTicket: expiredTicket,
+      admissionTicketExpiresInMs: 500,
+    });
+    rig.scheduler.advance(500);
+    await expect(rig.engine.connect()).rejects.toBeInstanceOf(
+      BrowserAgentRegistrationError,
+    );
+    expect(rig.sockets).toHaveLength(0);
+    expect(rig.engine.getSnapshot().lastError).toBe("admission ticket expired");
+    await rig.engine.dispose();
+  });
+
   it("discovers peers with the real Server /nodes contract using bound browser fetch", async () => {
     const scheduler = new FakeScheduler();
     const updates: (readonly BrowserAgentPeer[])[] = [];

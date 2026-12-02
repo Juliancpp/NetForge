@@ -91,6 +91,7 @@ export function ServerAgents() {
             <thead>
               <tr>
                 <th>NODE ID</th>
+                <th>CLIENT</th>
                 <th>VIRTUAL MAC</th>
                 <th>VLAN</th>
                 <th>SESSION UUID</th>
@@ -106,6 +107,7 @@ export function ServerAgents() {
                   data-testid={`agent-${agent.id}`}
                 >
                   <td>{agent.id}</td>
+                  <td>{agent.clientType ?? "unknown"}</td>
                   <td className="mono">{agent.mac}</td>
                   <td>
                     <Badge tone={agent.vlan === 20 ? "violet" : "cyan"}>

@@ -15,9 +15,11 @@ import {
   ScanLine,
   Plug,
   Database,
+  School,
 } from "lucide-react";
 export const serverNavigation = [
   { slug: "", title: "Overview", icon: LayoutDashboard },
+  { slug: "classroom", title: "Classroom", icon: School },
   { slug: "topology", title: "Network Topology", icon: Network },
   { slug: "agents", title: "Connected Agents", icon: Monitor },
   { slug: "mac-table", title: "MAC Address Table", icon: TableProperties },

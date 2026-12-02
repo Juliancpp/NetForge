@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Boxes, Network, Radio } from "lucide-react";
+import { ArrowRight, Boxes, Network, Radio, School } from "lucide-react";
 import { DemoBadge } from "@/components/shared/ui";
 import { useNetwork } from "@/services/network";
 
@@ -39,13 +39,41 @@ function Index() {
         </div>
         <h1 id="netforge-title">Distributed network laboratory workspace</h1>
         <p className="launcher-subtitle">
-          Inspect the live Server and local Agent APIs through the existing
-          network laboratory workspace.
+          Join the Classroom directly in your browser, open the Server Classroom
+          dashboard, or connect to a local Python Native Agent service.
         </p>
         <div className="workspace-options">
-          <Link className="workspace-option" to="/server">
+          <Link className="workspace-option" to="/join">
             <div className="workspace-option-top">
-              <span className="status-chip text-success">
+              <span className="status-chip text-primary">
+                <span className="dot" />
+                BROWSER AGENT · NO PYTHON
+              </span>
+              <School />
+            </div>
+            <h2>Join Classroom</h2>
+            <p>
+              Participate in a Classroom session directly from this browser
+              using a real NFP Browser Agent. No local Python service is
+              required.
+            </p>
+            <div className="workspace-option-action">
+              Join Classroom <ArrowRight size={16} />
+            </div>
+          </Link>
+          <Link
+            className="workspace-option"
+            to="/server/$section"
+            params={{ section: "classroom" }}
+          >
+            <div className="workspace-option-top">
+              <span
+                className={`status-chip ${
+                  data.connectivity.serverApi === "connected"
+                    ? "text-success"
+                    : "text-warning"
+                }`}
+              >
                 <span className="dot" />
                 SERVER {data.connectivity.serverApi.toUpperCase()}
               </span>
@@ -53,8 +81,8 @@ function Index() {
             </div>
             <h2>Server Dashboard</h2>
             <p>
-              Inspect registered Agents, VLAN membership, switching metrics, and
-              Server events.
+              Manage Classroom join access and QR code, registered Agents, VLAN
+              membership, switching metrics, and Server events.
             </p>
             <div className="workspace-option-action">
               Open dashboard <ArrowRight size={16} />
@@ -64,14 +92,15 @@ function Index() {
             <div className="workspace-option-top">
               <span className="status-chip text-muted-foreground">
                 <span className="dot" />
-                AGENT {data.connectivity.agentApi.toUpperCase()}
+                LOCAL PYTHON · AGENT {data.connectivity.agentApi.toUpperCase()}
               </span>
               <Radio />
             </div>
-            <h2>Agent Workspace</h2>
+            <h2>Native Agent</h2>
             <p>
-              Inspect local identity, NFP connection, delivery metrics,
-              transfers, and Agent events.
+              Requires a local Python Agent service running on this machine.
+              Inspect local identity, NFP connection, file transfers, and Agent
+              metrics.
             </p>
             <div className="workspace-option-action">
               Open workspace <ArrowRight size={16} />
@@ -80,7 +109,7 @@ function Index() {
         </div>
       </section>
       <footer className="launcher-footer">
-        <span>F09-A · API integration</span>
+        <span>F09-A · Classroom &amp; Native Laboratory</span>
         <span>
           Real mode reports backend failures without fixture fallback.
         </span>
