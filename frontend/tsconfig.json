@@ -3,6 +3,7 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
+    "vite.browser-agent.config.ts",
     "vitest.config.ts",
     "eslint.config.js"
   ],
