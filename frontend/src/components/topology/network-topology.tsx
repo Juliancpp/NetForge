@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
+  BaseEdge,
   Controls,
   Handle,
   Position,
   ReactFlow,
+  type Edge,
+  type EdgeProps,
   type NodeProps,
 } from "@xyflow/react";
 import { Monitor, Radio, Server, Wifi } from "lucide-react";
@@ -16,9 +19,17 @@ import {
   buildTopologyGraph,
   extractLatestFrameActivity,
   vlanColor,
+  type TopologyEdgeData,
   type TopologyFrameActivity,
   type TopologyNode,
 } from "./topology-model";
+
+const handlePositions = {
+  top: Position.Top,
+  right: Position.Right,
+  bottom: Position.Bottom,
+  left: Position.Left,
+} as const;
 
 function NetworkNode({ data }: NodeProps<TopologyNode>) {
   const agent = data.agent;
@@ -33,7 +44,7 @@ function NetworkNode({ data }: NodeProps<TopologyNode>) {
   const palette = agent ? vlanColor(agent.vlan) : null;
   return (
     <div
-      className={`topo-node ${data.kind}`}
+      className={`topo-node ${data.kind} ${data.compact ? "compact" : ""}`}
       style={palette ? { borderColor: palette.stroke } : undefined}
       data-testid={`topology-${data.label}`}
       title={
@@ -42,7 +53,37 @@ function NetworkNode({ data }: NodeProps<TopologyNode>) {
           : data.label
       }
     >
-      <Handle type="target" position={Position.Top} />
+      {data.kind === "ap" ? (
+        <Handle
+          id="physical-bottom"
+          type="source"
+          position={Position.Bottom}
+        />
+      ) : (
+        <>
+          {data.kind === "server" && (
+            <Handle
+              id="physical-top"
+              type="target"
+              position={Position.Top}
+            />
+          )}
+          {Object.entries(handlePositions).map(([side, position]) => (
+            <Fragment key={side}>
+              <Handle
+                id={`logical-${side}`}
+                type="source"
+                position={position}
+              />
+              <Handle
+                id={`logical-${side}`}
+                type="target"
+                position={position}
+              />
+            </Fragment>
+          ))}
+        </>
+      )}
       <div className="node-top">
         <span className="node-icon">
           <Icon />
@@ -84,12 +125,59 @@ function NetworkNode({ data }: NodeProps<TopologyNode>) {
           <span className="text-muted-foreground">Sin conmutación NFP</span>
         </div>
       )}
-      <Handle type="source" position={Position.Bottom} />
     </div>
   );
 }
 
 const nodeTypes = { network: NetworkNode };
+
+type RoutedTopologyEdge = Edge<TopologyEdgeData, "topology">;
+
+function TopologyEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  data,
+  label,
+  labelStyle,
+  labelBgStyle,
+  style,
+  markerStart,
+  markerEnd,
+  interactionWidth,
+}: EdgeProps<RoutedTopologyEdge>) {
+  const points = [
+    { x: sourceX, y: sourceY },
+    ...(data?.routePoints ?? []),
+    { x: targetX, y: targetY },
+  ];
+  const path = points
+    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
+    .join(" ");
+  const labelPoint = points[Math.floor(points.length / 2)] ?? {
+    x: (sourceX + targetX) / 2,
+    y: (sourceY + targetY) / 2,
+  };
+  return (
+    <BaseEdge
+      id={id}
+      path={path}
+      label={label}
+      labelX={labelPoint.x}
+      labelY={labelPoint.y}
+      {...(labelStyle !== undefined ? { labelStyle } : {})}
+      {...(labelBgStyle !== undefined ? { labelBgStyle } : {})}
+      {...(style !== undefined ? { style } : {})}
+      {...(markerStart !== undefined ? { markerStart } : {})}
+      {...(markerEnd !== undefined ? { markerEnd } : {})}
+      {...(interactionWidth !== undefined ? { interactionWidth } : {})}
+    />
+  );
+}
+
+const edgeTypes = { topology: TopologyEdge };
 
 function matchTelemetry(
   telemetry: readonly DistributedTelemetryView[],
@@ -231,6 +319,7 @@ export function NetworkTopology({
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           fitView
           fitViewOptions={{ padding: 0.18 }}
           minZoom={0.3}
@@ -260,6 +349,9 @@ export function NetworkTopology({
           <i className="legend-line logical" /> Enlace lógico NFP (color por VLAN)
         </span>
         <span className="text-warning">Discontinuo amarillo = flujo pausado</span>
+        <span className="text-primary">
+          Actividad real: origen → Servidor → destino
+        </span>
         <span className="text-muted-foreground">
           No es un mapa físico de radio WLAN · Clic en un nodo para inspeccionar
         </span>
