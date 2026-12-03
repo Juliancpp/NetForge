@@ -598,7 +598,7 @@ async def scenario_recovery(browser: Browser):
     os.kill(agent_a_pid, signal.SIGSTOP)
     try:
         await browser.call("Page.navigate", {"url": FRONTEND_A + "/agent"})
-        text = await browser.wait_text("API Agent: error", timeout=12)
+        text = await browser.wait_text("API Agent: Error", timeout=12)
         assert "MODO DEMO" not in text
         await browser.screenshot("07-agent-backend-unavailable.png")
     finally:
@@ -606,7 +606,7 @@ async def scenario_recovery(browser: Browser):
             os.kill(agent_a_pid, signal.SIGCONT)
         except ProcessLookupError:
             pass
-    await browser.wait_text("API Agent: conectado", timeout=12)
+    await browser.wait_text("API Agent: Conectado", timeout=12)
     await browser.screenshot("07-agent-backend-recovered.png")
     return {"frontend_recovered": True, "fixtures_used": False}
 

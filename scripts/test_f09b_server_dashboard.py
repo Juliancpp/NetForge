@@ -86,13 +86,24 @@ async def open_from_sidebar(browser: Browser, path: str):
     await asyncio.sleep(0.4)
 
 
-async def configure_token(browser: Browser, token: str = ADMIN_TOKEN):
+async def configure_token(
+    browser: Browser,
+    token: str = ADMIN_TOKEN,
+    *,
+    expect_authenticated: bool = True,
+):
     await browser.navigate("/server/settings")
     await browser.wait_text("Acceso administrativo")
     await set_control(browser, "admin-token", token)
     await click(browser, "set-admin-token")
+
+    if not expect_authenticated:
+        await browser.wait_text("Credencial administrativa rechazada")
+
     await browser.wait_testid_state(
-        "admin-token-state", "data-authenticated", "true"
+        "admin-token-state",
+        "data-authenticated",
+        "true" if expect_authenticated else "false",
     )
 
 
@@ -285,12 +296,20 @@ async def test_authorization_and_recovery(browser: Browser):
     await click(browser, "clear-mac")
     await click(browser, "confirm-clear-mac")
     await browser.wait_text("Inicia la sesión administrativa una vez")
-    await configure_token(browser, "incorrect-token")
+    await configure_token(
+        browser,
+        "incorrect-token",
+        expect_authenticated=False,
+    )
+    assert "incorrect-token" not in await browser.text()
+
     await open_from_sidebar(browser, "/server/mac-table")
     await click(browser, "clear-mac")
     await click(browser, "confirm-clear-mac")
-    await browser.wait_text("HTTP 403")
-    assert "incorrect-token" not in await browser.text()
+    await browser.wait_text("Inicia la sesión administrativa una vez")
+
+    assert len(request_json("/api/v1/mac-table")[1]["entries"]) > 0
+
     await configure_token(browser)
     await open_from_sidebar(browser, "/server/mac-table")
     await click(browser, "clear-mac")

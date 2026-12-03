@@ -619,18 +619,41 @@ async def test_errors(browser: Browser):
         f"document.querySelector('[data-testid=message-destination] option[value={json.dumps(mac_b)}]')?.disabled",
     )
     assert assign_vlan("f09-agent-b", 10)[0] == 200
-    request_json(AGENT_A, "/api/v1/disconnect", "POST", {})
-    await browser.wait_text("NFP: desconectado")
+    status, _ = request_json(
+        AGENT_A, "/api/v1/disconnect", "POST", {}
+    )
+    assert status == 200
+
+    await wait_for(
+        lambda: snapshot(AGENT_A)["connection_state"] == "disconnected"
+    )
+
+    async def wait_state_text(expected: str, timeout: float = 12):
+        async with asyncio.timeout(timeout):
+            while expected.casefold() not in (await browser.text()).casefold():
+                await asyncio.sleep(0.2)
+
+    await wait_state_text("NFP: desconectado")
+
     agent_pid = int(os.environ["NETFORGE_F09_AGENT_A_PID"])
     os.kill(agent_pid, signal.SIGSTOP)
     try:
-        await browser.wait_text("API Agent: error", timeout=12)
+        await wait_state_text("API Agent: error")
         assert "MODO DEMO" not in await browser.text()
     finally:
         os.kill(agent_pid, signal.SIGCONT)
-    await browser.wait_text("API Agent: conectado", timeout=12)
-    request_json(AGENT_A, "/api/v1/connect", "POST", {})
-    await browser.wait_text("NFP: conectado", timeout=12)
+
+    await wait_state_text("API Agent: conectado")
+
+    status, _ = request_json(
+        AGENT_A, "/api/v1/connect", "POST", {}
+    )
+    assert status == 200
+
+    await wait_for(
+        lambda: snapshot(AGENT_A)["connection_state"] == "online"
+    )
+    await wait_state_text("NFP: conectado")
     await browser.screenshot("f09-c-errors-recovery.png")
     print("PASS test_agent_ui_handles_busy_vlan_and_backend_errors")
 
