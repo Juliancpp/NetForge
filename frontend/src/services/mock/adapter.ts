@@ -52,7 +52,7 @@ export function createMockService(): NetworkService {
           if (!snapshot.vlans.some((v) => v.id === command.vlan))
             return {
               success: false,
-              message: "Select an existing logical VLAN.",
+              message: "Selecciona una VLAN lógica existente.",
             };
           snapshot = {
             ...snapshot,
@@ -62,7 +62,7 @@ export function createMockService(): NetworkService {
           };
           event(
             "VLAN_CHANGED",
-            `${command.agentId} moved to logical VLAN ${command.vlan}`,
+            `${command.agentId} asignado a la VLAN lógica ${command.vlan}`,
           );
           break;
         case "create-vlan":
@@ -74,7 +74,7 @@ export function createMockService(): NetworkService {
           )
             return {
               success: false,
-              message: "Use a unique VLAN ID from 1 to 4094 and a name.",
+              message: "Usa un ID de VLAN único entre 1 y 4094 y un nombre.",
             };
           snapshot = {
             ...snapshot,
@@ -86,7 +86,7 @@ export function createMockService(): NetworkService {
           break;
         case "rename-vlan":
           if (!command.name.trim())
-            return { success: false, message: "Enter a VLAN name." };
+            return { success: false, message: "Ingresa un nombre para la VLAN." };
           snapshot = {
             ...snapshot,
             vlans: snapshot.vlans.map((v) =>
@@ -98,7 +98,7 @@ export function createMockService(): NetworkService {
           snapshot = { ...snapshot, macTable: [] };
           event(
             "MAC_TABLE_CLEARED",
-            "Demo MAC address table cleared",
+            "Tabla MAC de demostración limpiada",
             "warning",
           );
           break;
@@ -106,7 +106,7 @@ export function createMockService(): NetworkService {
           snapshot = { ...snapshot, conditions: command.conditions };
           event(
             "CONDITIONS_UPDATED",
-            "Demo network conditions updated",
+            "Condiciones de red de demostración actualizadas",
             "warning",
           );
           break;
@@ -143,7 +143,7 @@ export function createMockService(): NetworkService {
           publish();
           await new Promise((resolve) => setTimeout(resolve, 650));
           snapshot = { ...snapshot, connection: "connected" };
-          event("AGENT_CONNECTED", "Demo agent connection established");
+          event("AGENT_CONNECTED", "Conexión de agente en modo demo establecida");
           break;
         case "disconnect":
           snapshot = { ...snapshot, connection: "disconnected" };
@@ -155,10 +155,10 @@ export function createMockService(): NetworkService {
           if (snapshot.connection !== "connected")
             return {
               success: false,
-              message: "Connect your demo agent first.",
+              message: "Conecta primero tu agente de demostración.",
             };
           if (!command.text.trim())
-            return { success: false, message: "Enter a message." };
+            return { success: false, message: "Escribe un mensaje." };
           const id = `MSG-${Date.now()}`;
           snapshot = {
             ...snapshot,
@@ -198,8 +198,8 @@ export function createMockService(): NetworkService {
           event(
             isolated ? "VLAN_DROP" : "ACK_RECEIVED",
             isolated
-              ? "Demo message blocked by logical VLAN isolation"
-              : "Demo message delivered",
+              ? "Mensaje demo bloqueado por aislamiento lógico de VLAN"
+              : "Mensaje demo entregado",
             isolated ? "warning" : "success",
             "NODE-A",
             command.destination,
@@ -210,7 +210,7 @@ export function createMockService(): NetworkService {
           if (snapshot.connection !== "connected")
             return {
               success: false,
-              message: "Connect your demo agent first.",
+              message: "Conecta primero tu agente de demostración.",
             };
           snapshot = {
             ...snapshot,
@@ -222,8 +222,8 @@ export function createMockService(): NetworkService {
                 destination: command.destination,
                 size: `${(command.size / 1024).toFixed(1)} KB`,
                 progress: 0,
-                duration: "Unavailable",
-                throughput: "Unavailable",
+                duration: "No disponible",
+                throughput: "No disponible",
                 frames: 0,
                 chunks: 0,
                 acknowledged: 0,
@@ -247,12 +247,12 @@ export function createMockService(): NetworkService {
           };
           event(
             "TRANSFER_QUEUED",
-            `${command.name} queued in demo mode — no bytes transmitted`,
+            `${command.name} en cola en modo demo — no se transmiten bytes reales`,
           );
           break;
       }
       publish();
-      return { success: true, message: "Demo command applied." };
+      return { success: true, message: "Acción demo aplicada." };
     },
   };
 }

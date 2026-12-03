@@ -22,6 +22,11 @@ import { AgentDetails } from "@/components/networking/inspectors";
 import { Badge, Empty, PageHeading, Section } from "@/components/shared/ui";
 import { NetworkTopology } from "@/components/topology/network-topology";
 import { Button } from "@/components/ui/button";
+import {
+  translateConnectionState,
+  translateEventCategory,
+  translateNodeStatus,
+} from "@/lib/i18n/es";
 import { downloadData, useNetwork } from "@/services/network";
 import type { Agent, NetworkMetrics } from "@/types/network";
 
@@ -34,65 +39,65 @@ const metricDefinitions: {
 }[] = [
   {
     key: "onlineNodes",
-    label: "Online Nodes",
+    label: "Nodos en línea",
     icon: Monitor,
-    note: "Heartbeat-confirmed nodes",
+    note: "Nodos confirmados por latido (heartbeat)",
     tone: "text-success",
   },
   {
     key: "connectedAgents",
-    label: "Connected Agents",
+    label: "Agentes conectados",
     icon: Radio,
-    note: "Registered sessions",
+    note: "Sesiones WebSocket registradas",
     tone: "text-success",
   },
   {
     key: "vlanMembers",
-    label: "VLAN Memberships",
+    label: "Miembros VLAN",
     icon: Layers,
-    note: "Logical assignments",
+    note: "Asignaciones lógicas activas",
     tone: "text-primary",
   },
   {
     key: "learnedMacs",
-    label: "Learned MACs",
+    label: "MAC aprendidas",
     icon: TableProperties,
-    note: "Dynamic table entries",
+    note: "Entradas activas en tabla MAC",
     tone: "text-primary",
   },
   {
     key: "frames",
-    label: "NFP Frames",
+    label: "Tramas NFP",
     icon: Activity,
-    note: "Validated at Server",
+    note: "Validadas por el Servidor",
     tone: "text-primary",
   },
   {
     key: "forwarded",
-    label: "Forwarding Decisions",
+    label: "Reenvíos (FORWARD)",
     icon: GitBranch,
-    note: "Known unicast copies",
+    note: "Copias unicast a MAC conocida",
     tone: "text-success",
   },
   {
     key: "flooded",
-    label: "Flooding Decisions",
+    label: "Inundaciones (FLOOD)",
     icon: RefreshCw,
-    note: "Unknown destinations",
+    note: "Destinos desconocidos en la VLAN",
     tone: "text-warning",
   },
   {
     key: "faultDrops",
-    label: "Fault Drops",
+    label: "Descartes por fallo",
     icon: CircleX,
-    note: "Logical drops",
+    note: "Bloqueos VLAN o fallos inyectados",
     tone: "text-warning",
   },
   {
     key: "schedulerQueueDepth",
-    label: "Scheduler Queue",
+    label: "Cola del planificador",
     icon: ShieldAlert,
-    note: "Pending deliveries",
+    note: "Entregas programadas pendientes",
     tone: "text-primary",
   },
 ];
@@ -112,10 +117,10 @@ export function MetricGrid() {
             <div className="metric-value">
               {value === null ? (
                 <span className="text-sm text-muted-foreground">
-                  Unavailable
+                  No disponible
                 </span>
               ) : (
-                value.toLocaleString("en-US", { maximumFractionDigits: 2 })
+                value.toLocaleString("es-EC", { maximumFractionDigits: 2 })
               )}
             </div>
             <div className={`metric-note ${metric.tone}`}>
@@ -137,10 +142,10 @@ export function Overview() {
   return (
     <>
       <PageHeading
-        title="Overview"
-        description="A real-time view of your distributed network laboratory."
+        title="Resumen del Servidor"
+        description="Vista en tiempo real del laboratorio distribuido de redes y el switch lógico NFP."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -149,52 +154,56 @@ export function Overview() {
               }
             >
               <Download />
-              Export snapshot
+              Exportar estado
             </Button>
             <select
-              aria-label="Overview time interval"
+              aria-label="Intervalo de resumen"
               value={interval}
               onChange={(event) => setInterval(event.target.value)}
             >
-              <option value="30m">Last 30 minutes</option>
-              <option value="15m">Last 15 minutes</option>
-              <option value="5m">Last 5 minutes</option>
+              <option value="30m">Últimos 30 minutos</option>
+              <option value="15m">Últimos 15 minutos</option>
+              <option value="5m">Últimos 5 minutos</option>
             </select>
           </div>
         }
       />
-      <div className="statusbar" data-testid="server-api-state">
+      <div
+        className="statusbar"
+        data-testid="server-api-state"
+        data-api-state={api}
+      >
         <span
           className={`flex items-center gap-2 ${api === "connected" ? "text-success" : "text-warning"}`}
         >
           <span className="dot" />
-          Server API {api}
+          API del Servidor: {translateConnectionState(api)}
         </span>
         <span>
-          Updated <span className="mono ml-2">{data.updatedAt}</span>
+          Actualizado <span className="mono ml-2">{data.updatedAt}</span>
         </span>
         <span>
           NFP <span className="mono ml-2">v{data.version}</span>
         </span>
         <span className="ml-auto flex items-center gap-1 text-primary">
           <Radio size={12} />
-          REST polling
+          Sondeo REST en vivo
         </span>
       </div>
       {data.connectivity.serverError && (
         <div className="notice" role="alert">
-          {data.connectivity.serverError} No synthetic network data is shown.
+          {data.connectivity.serverError} No se muestran datos ficticios de red.
         </div>
       )}
       <MetricGrid />
       <div className="overview-grid">
         <Section
-          title="Network Topology"
+          title="Topología de red"
           icon={<Network />}
           action={
             <Button variant="ghost" size="sm" asChild>
               <Link to="/server/$section" params={{ section: "topology" }}>
-                Open topology
+                Abrir topología
                 <ArrowUpRight />
               </Link>
             </Button>
@@ -203,39 +212,40 @@ export function Overview() {
           <NetworkTopology onSelect={setSelected} />
         </Section>
         <Section
-          title="NFP Activity"
+          title="Actividad NFP"
           icon={<Activity />}
-          action={<span className="section-note">Real cumulative samples</span>}
+          action={<span className="section-note">Muestras acumuladas reales</span>}
         >
           <div className="chart-summary">
             <div>
-              <label>VALIDATED FRAMES</label>
+              <label>TRAMAS VALIDADAS</label>
               <strong className="text-primary">
-                {data.metrics.frames.toLocaleString()}
+                {data.metrics.frames.toLocaleString("es-EC")}
               </strong>
             </div>
             <div>
-              <label>FORWARDING DECISIONS</label>
-              <strong>{data.metrics.forwarded.toLocaleString()}</strong>
+              <label>DECISIONES FORWARD</label>
+              <strong>{data.metrics.forwarded.toLocaleString("es-EC")}</strong>
             </div>
           </div>
           <NetworkChart metric="fps" interval={interval} />
           <div className="legend">
             <span className="text-primary">
-              <span className="dot" /> Frame rate from real counter deltas
+              <span className="dot" /> Tasa de tramas medida por deltas reales de
+              contadores
             </span>
-            <span className="ml-auto">{interval} window</span>
+            <span className="ml-auto">Ventana de {interval}</span>
           </div>
         </Section>
       </div>
       <div className="overview-bottom">
         <Section
-          title="Connected Agents"
+          title="Agentes conectados"
           icon={<Monitor />}
           action={
             <Button variant="ghost" size="sm" asChild>
               <Link to="/server/$section" params={{ section: "agents" }}>
-                View all
+                Ver todos
                 <ArrowRight />
               </Link>
             </Button>
@@ -245,11 +255,11 @@ export function Overview() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>NODE</th>
-                  <th>VIRTUAL MAC</th>
+                  <th>NODO</th>
+                  <th>MAC VIRTUAL</th>
                   <th>VLAN</th>
-                  <th>STATUS</th>
-                  <th>HEARTBEAT</th>
+                  <th>ESTADO</th>
+                  <th>LATIDO</th>
                 </tr>
               </thead>
               <tbody>
@@ -274,14 +284,14 @@ export function Overview() {
                     <td className="mono text-muted-foreground">{agent.mac}</td>
                     <td>
                       <Badge tone={agent.vlan === 20 ? "violet" : "cyan"}>
-                        {agent.vlan}
+                        VLAN {agent.vlan}
                       </Badge>
                     </td>
                     <td>
                       <Badge
                         tone={agent.status === "online" ? "success" : "muted"}
                       >
-                        {agent.status}
+                        {translateNodeStatus(agent.status)}
                       </Badge>
                     </td>
                     <td className="mono text-muted-foreground">
@@ -295,22 +305,26 @@ export function Overview() {
           {data.agents.length === 0 && (
             <Empty>
               {api === "connected"
-                ? "No connected agents."
-                : "Server data unavailable."}
+                ? "No hay agentes conectados."
+                : "Datos del Servidor no disponibles."}
             </Empty>
           )}
-          <div className="legend" data-testid="connected-agent-count">
+          <div
+            className="legend"
+            data-testid="connected-agent-count"
+            data-agent-count={data.agents.length}
+          >
             <CheckCircle2 size={11} className="text-success" />
-            {data.agents.length} registered agents
+            {data.agents.length} agentes registrados
           </div>
         </Section>
         <Section
-          title="Recent Events"
+          title="Eventos recientes"
           icon={<Terminal />}
           action={
             <Button variant="ghost" size="sm" asChild>
               <Link to="/server/$section" params={{ section: "logs" }}>
-                View logs
+                Ver registro
                 <ArrowRight />
               </Link>
             </Button>
@@ -325,7 +339,9 @@ export function Overview() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2">
-                  <span className="mono text-[9px]">{event.category}</span>
+                  <span className="mono text-[9px]">
+                    {translateEventCategory(event.category)} ({event.category})
+                  </span>
                   <time>{event.timestamp}</time>
                 </div>
                 <p>{event.message}</p>
@@ -333,7 +349,7 @@ export function Overview() {
             </div>
           ))}
           {!data.serverEvents.length && (
-            <Empty>No server events available.</Empty>
+            <Empty>No hay eventos del Servidor disponibles.</Empty>
           )}
         </Section>
       </div>

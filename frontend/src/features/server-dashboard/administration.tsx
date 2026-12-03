@@ -15,13 +15,18 @@ import {
   PageHeading,
   Section,
 } from "@/components/shared/ui";
+import {
+  translateBackendError,
+  translateFaultStatus,
+  translateFaultType,
+} from "@/lib/i18n/es";
 import { useNetwork } from "@/services/network";
-import { serverAdmin, useAdminToken } from "@/services/server-admin";
+import { serverAdmin, useAdminSession } from "@/services/server-admin";
 
 function message(error: unknown) {
   return error instanceof Error
-    ? error.message
-    : "The Server rejected the operation.";
+    ? translateBackendError(error.message)
+    : "El Servidor rechazó la operación.";
 }
 
 function useMutation() {
@@ -51,12 +56,12 @@ export function VlanManager() {
   async function assign() {
     const node = data.agents.find((item) => item.id === nodeId);
     if (!node) {
-      mutation.setError("Select a connected Agent.");
+      mutation.setError("Selecciona un agente conectado.");
       return;
     }
     if (
       !window.confirm(
-        `Move ${nodeId} from VLAN ${node.vlan} to VLAN ${vlanId}? Pending transmissions may be interrupted.`,
+        `¿Mover ${nodeId} de VLAN ${node.vlan} a VLAN ${vlanId}? Las transmisiones pendientes podrían interrumpirse por aislamiento VLAN.`,
       )
     )
       return;
@@ -65,32 +70,32 @@ export function VlanManager() {
   return (
     <>
       <PageHeading
-        title="VLAN Manager"
-        description="Real Server membership and authenticated reassignment. Inter-VLAN routing is not provided."
+        title="Gestor de VLAN lógicas"
+        description="Membresía real en el switch lógico NFP y reasignación autenticada. No existe enrutamiento inter-VLAN."
       />
       {mutation.error && (
         <div className="notice" role="alert">
           {mutation.error}
         </div>
       )}
-      <Section title="Reassign Agent" icon={<Layers />}>
+      <Section title="Reasignar nodo a VLAN" icon={<Layers />}>
         <div className="form-section">
           <div className="form-grid">
             <label className="field-label">
-              Agent
+              Agente
               <select
                 data-testid="vlan-node"
                 value={nodeId}
                 onChange={(event) => setNodeId(event.target.value)}
               >
-                <option value="">Select an Agent</option>
+                <option value="">Selecciona un agente</option>
                 {data.agents.map((agent) => (
                   <option key={agent.id}>{agent.id}</option>
                 ))}
               </select>
             </label>
             <label className="field-label">
-              Destination VLAN
+              VLAN destino
               <select
                 data-testid="vlan-target"
                 value={vlanId}
@@ -98,7 +103,7 @@ export function VlanManager() {
               >
                 {data.vlans.map((vlan) => (
                   <option key={vlan.id} value={vlan.id}>
-                    {vlan.name}
+                    VLAN {vlan.id} — {vlan.name}
                   </option>
                 ))}
               </select>
@@ -110,7 +115,7 @@ export function VlanManager() {
             disabled={mutation.busy || !nodeId}
             onClick={() => void assign()}
           >
-            {mutation.busy ? "Applying…" : "Apply VLAN assignment"}
+            {mutation.busy ? "Aplicando…" : "Aplicar asignación VLAN"}
           </Button>
         </div>
       </Section>
@@ -120,10 +125,10 @@ export function VlanManager() {
           return (
             <Section
               key={vlan.id}
-              title={vlan.name}
+              title={`VLAN ${vlan.id} · ${vlan.name}`}
               action={
                 <Badge tone={vlan.id === 20 ? "violet" : "cyan"}>
-                  {members.length} nodes
+                  {members.length} nodos
                 </Badge>
               }
             >
@@ -136,7 +141,9 @@ export function VlanManager() {
                     </span>
                   </div>
                 ))}
-                {!members.length && <Empty>No assigned Agents.</Empty>}
+                {!members.length && (
+                  <Empty>Sin agentes asignados a esta VLAN.</Empty>
+                )}
               </div>
             </Section>
           );
@@ -147,64 +154,123 @@ export function VlanManager() {
 }
 
 export function AdminSettings() {
-  const hasToken = useAdminToken();
+  const session = useAdminSession();
+  const authenticated = session.status === "authenticated";
+  const verifying = session.status === "verifying";
   const [value, setValue] = useState("");
   return (
     <>
       <PageHeading
-        title="Server Administration"
-        description="Administrative credentials stay only in this page session's JavaScript memory."
+        title="Acceso administrativo"
+        description="Inicia una sola sesión de docente para habilitar VLAN, fallos y acciones operativas en todo el panel."
       />
       <Notice>
-        The token is never written to localStorage, sessionStorage, the URL, or
-        application logs. The Server remains the authorization authority.
+        La clave se mantiene únicamente en memoria durante esta pestaña: no se
+        incorpora a URLs, almacenamiento del navegador ni registros. El
+        Servidor continúa validando cada operación protegida.
       </Notice>
-      <Section title="Administrator token" icon={<KeyRound />}>
+      <Section title="Sesión del docente" icon={<KeyRound />}>
         <div className="form-section">
           <label className="field-label max-w-xl">
-            X-NetForge-Admin-Token
+            Clave de acceso administrativo
             <input
               data-testid="admin-token"
               type="password"
               autoComplete="off"
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              placeholder="Enter token explicitly"
+              placeholder="Clave entregada al iniciar el aula"
             />
           </label>
           <div className="mt-4 flex gap-3">
             <Button
               data-testid="set-admin-token"
-              disabled={!value}
+              disabled={!value.trim() || verifying}
               onClick={() => {
-                serverAdmin.setToken(value);
+                void serverAdmin.authenticate(value);
                 setValue("");
               }}
             >
-              Use for this UI session
+              {verifying ? "Verificando…" : "Iniciar sesión administrativa"}
             </Button>
             <Button
               data-testid="clear-admin-token"
               variant="outline"
-              disabled={!hasToken}
+              disabled={!authenticated && !verifying}
               onClick={() => {
-                serverAdmin.clearToken();
+                serverAdmin.logout();
                 setValue("");
               }}
             >
-              Forget token
+              Cerrar sesión administrativa
             </Button>
           </div>
-          <p className="mt-4 text-sm" data-testid="admin-token-state">
-            <Badge tone={hasToken ? "success" : "warning"}>
-              {hasToken ? "Token held in memory" : "No token configured"}
+          <p
+            className="mt-4 text-sm"
+            data-testid="admin-token-state"
+            data-authenticated={authenticated ? "true" : "false"}
+          >
+            <Badge tone={authenticated ? "success" : "warning"}>
+              {session.status === "authenticated"
+                ? "Sesión administrativa activa en esta pestaña"
+                : session.status === "verifying"
+                  ? "Verificando la clave con el Servidor…"
+                  : session.status === "rejected"
+                    ? "Credencial administrativa rechazada"
+                    : session.status === "connection-error"
+                      ? "No fue posible verificar la sesión"
+                      : "Sesión administrativa no iniciada"}
             </Badge>
+          </p>
+          {session.error && (
+            <p className="mt-3 text-sm text-destructive" role="alert">
+              {session.error}
+            </p>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">
+            Una vez iniciada, todas las vistas administrativas reutilizan esta
+            sesión sin volver a solicitar la clave.
           </p>
         </div>
       </Section>
     </>
   );
 }
+
+const labExperiments = [
+  [
+    "1. Comunicación normal",
+    "Ambos nodos en la misma VLAN sin fallos activos: envío DATA → FORWARD/FLOOD → ACK válido.",
+  ],
+  [
+    "2. Aprendizaje MAC",
+    "Limpia la tabla MAC: la primera trama inunda (FLOOD); tras MAC_LEARNED, la siguiente reenvía directo (FORWARD).",
+  ],
+  [
+    "3. Aislamiento VLAN",
+    "Asigna nodos a VLAN distintas (10 vs 20): el switch lógico descarta tramas con VLAN_DROP.",
+  ],
+  [
+    "4. Pérdida de ACK (drop_ack)",
+    "Intercepta el siguiente ACK B→A: observarás TIMEOUT, RETRANSMISSION y DUPLICATE_DETECTED en B.",
+  ],
+  [
+    "5. Corrupción CRC (corrupt_frame)",
+    "Altera un bit de la próxima trama: el receptor detecta CRC_ERROR, descarta y el emisor retransmite.",
+  ],
+  [
+    "6. Latencia añadida",
+    "Retrasa la entrega en el planificador del Servidor (ms), elevando el RTT medido por ARQ.",
+  ],
+  [
+    "7. Jitter (variación)",
+    "Introduce variación aleatoria sobre la latencia base (ms), generando RTT variable entre tramas.",
+  ],
+  [
+    "8. Pérdida de tramas",
+    "Aplica pérdida probabilística (%) o drop_frame puntual para demostrar recuperación Stop-and-Wait ARQ.",
+  ],
+] as const;
 
 export function FaultAndNetworkControls() {
   const data = useNetwork();
@@ -226,26 +292,26 @@ export function FaultAndNetworkControls() {
   const flowFields = (
     <div className="form-grid">
       <label className="field-label">
-        Source Agent
+        Agente origen
         <select
           data-testid="flow-source"
           value={source}
           onChange={(event) => setSource(event.target.value)}
         >
-          <option value="">Select source</option>
+          <option value="">Selecciona origen</option>
           {nodes.map((node) => (
             <option key={node.id}>{node.id}</option>
           ))}
         </select>
       </label>
       <label className="field-label">
-        Destination Agent
+        Agente destino
         <select
           data-testid="flow-destination"
           value={destination}
           onChange={(event) => setDestination(event.target.value)}
         >
-          <option value="">Select destination</option>
+          <option value="">Selecciona destino</option>
           {nodes.map((node) => (
             <option key={node.id}>{node.id}</option>
           ))}
@@ -280,7 +346,9 @@ export function FaultAndNetworkControls() {
       values.bitError < 0 ||
       values.bitError > 1
     ) {
-      mutation.setError("Condition values are outside the documented limits.");
+      mutation.setError(
+        "Los valores de condición están fuera de los límites permitidos.",
+      );
       return;
     }
     await mutation.run(() =>
@@ -298,29 +366,39 @@ export function FaultAndNetworkControls() {
   return (
     <>
       <PageHeading
-        title="Fault Injection and Network Conditions"
-        description="Authenticated controls operate on directed logical NFP flows, not physical WLAN links."
+        title="Simulación de fallos y condiciones de red"
+        description="Controles autenticados sobre flujos lógicos dirigidos en NFP. Nunca alteran enlaces físicos ni se ejecutan automáticamente."
       />
       {mutation.error && (
         <div className="notice" role="alert">
           {mutation.error}
         </div>
       )}
-      <Section title="Directed flow" icon={<Cable />}>
+
+      <div className="edu-grid">
+        {labExperiments.map(([title, desc]) => (
+          <div className="edu-card" key={title}>
+            <h3>{title}</h3>
+            <p>{desc}</p>
+          </div>
+        ))}
+      </div>
+
+      <Section title="Flujo dirigido (Emisor → Receptor)" icon={<Cable />}>
         <div className="form-section">
           {flowFields}
           <p className="mt-3 text-xs text-muted-foreground">
-            A→B is directional. Pausing it does not close either Agent
-            WebSocket.
+            A→B es direccional. Pausarlo impide el paso de tramas NFP en ese
+            sentido sin cerrar los WebSockets.
           </p>
         </div>
       </Section>
       <div className="overview-grid">
-        <Section title="One-shot fault rule" icon={<ShieldAlert />}>
+        <Section title="Regla de fallo puntual (one-shot)" icon={<ShieldAlert />}>
           <div className="form-section">
             <div className="form-grid">
               <label className="field-label">
-                Action
+                Acción de fallo
                 <select
                   data-testid="fault-type"
                   value={faultType}
@@ -328,13 +406,19 @@ export function FaultAndNetworkControls() {
                     setFaultType(event.target.value as typeof faultType)
                   }
                 >
-                  <option value="drop_ack">Drop Next ACK</option>
-                  <option value="drop_frame">Drop Next Frame</option>
-                  <option value="corrupt_frame">Corrupt Next Frame</option>
+                  <option value="drop_ack">
+                    Descartar siguiente ACK (drop_ack)
+                  </option>
+                  <option value="drop_frame">
+                    Descartar siguiente trama (drop_frame)
+                  </option>
+                  <option value="corrupt_frame">
+                    Corromper siguiente trama (corrupt_frame)
+                  </option>
                 </select>
               </label>
               <label className="field-label">
-                Frame type
+                Tipo de trama
                 <select
                   data-testid="fault-frame-type"
                   value={frameType}
@@ -349,8 +433,8 @@ export function FaultAndNetworkControls() {
               </label>
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              For DATA A→B, Drop Next ACK intercepts the matching ACK travelling
-              B→A.
+              Para DATA A→B, Descartar siguiente ACK intercepta la confirmación
+              correspondiente que viaja en sentido inverso B→A.
             </p>
             <Button
               data-testid="arm-fault"
@@ -358,16 +442,17 @@ export function FaultAndNetworkControls() {
               disabled={mutation.busy || !validFlow}
               onClick={() => void armFault()}
             >
-              Arm real rule
+              Activar regla puntual
             </Button>
           </div>
         </Section>
-        <Section title="Pause / restore flow" icon={<Cable />}>
+        <Section title="Pausar / restaurar enlace lógico" icon={<Cable />}>
           <div className="form-section">
             <p className="text-sm text-muted-foreground">
-              Pause and restoration affect exactly the selected direction.
+              La pausa y la restauración afectan exactamente al flujo lógico en
+              la dirección seleccionada.
             </p>
-            <div className="mt-4 flex gap-3">
+            <div className="mt-4 flex flex-wrap gap-3">
               <Button
                 data-testid="pause-link"
                 disabled={mutation.busy || !validFlow}
@@ -377,7 +462,7 @@ export function FaultAndNetworkControls() {
                   )
                 }
               >
-                Pause {source || "A"}→{destination || "B"}
+                Pausar {source || "A"}→{destination || "B"}
               </Button>
               <Button
                 data-testid="restore-link"
@@ -389,17 +474,17 @@ export function FaultAndNetworkControls() {
                   )
                 }
               >
-                Restore flow
+                Restaurar flujo
               </Button>
             </div>
           </div>
         </Section>
       </div>
-      <Section title="Network conditions" icon={<SlidersHorizontal />}>
+      <Section title="Condiciones de canal (latencia, jitter, pérdida y BER)" icon={<SlidersHorizontal />}>
         <div className="form-section">
           <div className="form-grid">
             <label className="field-label">
-              Latency (ms, 0–5000)
+              Latencia (ms, 0–5000)
               <input
                 data-testid="latency"
                 type="number"
@@ -421,7 +506,7 @@ export function FaultAndNetworkControls() {
               />
             </label>
             <label className="field-label">
-              Packet loss (%, 0–100)
+              Pérdida de tramas (%, 0–100)
               <input
                 data-testid="packet-loss"
                 type="number"
@@ -433,7 +518,7 @@ export function FaultAndNetworkControls() {
               />
             </label>
             <label className="field-label">
-              BER (bit probability, 0–1)
+              BER (probabilidad de error de bit, 0–1)
               <input
                 data-testid="ber"
                 type="number"
@@ -451,37 +536,39 @@ export function FaultAndNetworkControls() {
             disabled={mutation.busy || !validFlow}
             onClick={() => void setCondition()}
           >
-            Apply condition
+            Aplicar condición de red
           </Button>
         </div>
       </Section>
-      <Section title="Active Server controls">
+      <Section title="Controles activos en el Servidor">
         <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
-                <th>TYPE</th>
-                <th>ID / FLOW</th>
-                <th>PARAMETERS</th>
-                <th>STATE</th>
-                <th>ACTION</th>
+                <th>TIPO</th>
+                <th>ID / FLUJO</th>
+                <th>PARÁMETROS</th>
+                <th>ESTADO</th>
+                <th>ACCIÓN</th>
               </tr>
             </thead>
             <tbody>
               {data.faultRules.map((rule) => (
                 <tr key={rule.id} data-testid={`fault-${rule.id}`}>
-                  <td>{rule.type}</td>
+                  <td>
+                    {translateFaultType(rule.type)} ({rule.type})
+                  </td>
                   <td className="mono">
                     {rule.id}
                     <br />
                     {rule.source ?? "*"}→{rule.destination ?? "*"}
                   </td>
-                  <td>{rule.frameType ?? "Any frame"}</td>
+                  <td>{rule.frameType ?? "Cualquier trama"}</td>
                   <td>
                     <Badge
                       tone={rule.status === "armed" ? "warning" : "success"}
                     >
-                      {rule.status}
+                      {translateFaultStatus(rule.status)} ({rule.status})
                     </Badge>
                   </td>
                   <td>
@@ -496,20 +583,20 @@ export function FaultAndNetworkControls() {
                       }
                     >
                       <Trash2 />
-                      Cancel
+                      Cancelar
                     </Button>
                   </td>
                 </tr>
               ))}
               {data.pausedLinks.map((link) => (
                 <tr key={`pause-${link.source}-${link.destination}`}>
-                  <td>paused link</td>
+                  <td>Enlace pausado</td>
                   <td className="mono">
                     {link.source ?? "*"}→{link.destination ?? "*"}
                   </td>
-                  <td>Logical NFP flow</td>
+                  <td>Flujo lógico NFP</td>
                   <td>
-                    <Badge tone="warning">paused</Badge>
+                    <Badge tone="warning">pausado</Badge>
                   </td>
                   <td>
                     <Button
@@ -525,7 +612,7 @@ export function FaultAndNetworkControls() {
                         )
                       }
                     >
-                      Restore
+                      Restaurar
                     </Button>
                   </td>
                 </tr>
@@ -535,18 +622,18 @@ export function FaultAndNetworkControls() {
                   key={condition.id}
                   data-testid={`condition-${condition.id}`}
                 >
-                  <td>network condition</td>
+                  <td>Condición de red</td>
                   <td className="mono">
                     {condition.source ?? "*"}→{condition.destination ?? "*"}
                   </td>
                   <td>
                     {condition.latencyMs} ms ± {condition.jitterMs} ms ·{" "}
-                    {condition.packetLossPercent}% loss · BER{" "}
+                    {condition.packetLossPercent}% pérdida · BER{" "}
                     {condition.bitErrorRate}
                   </td>
                   <td>
                     <Badge tone={condition.active ? "success" : "muted"}>
-                      {condition.active ? "active" : "inactive"}
+                      {condition.active ? "activa" : "inactiva"}
                     </Badge>
                   </td>
                   <td>
@@ -562,7 +649,7 @@ export function FaultAndNetworkControls() {
                       }
                     >
                       <Trash2 />
-                      Remove
+                      Eliminar
                     </Button>
                   </td>
                 </tr>
@@ -573,7 +660,7 @@ export function FaultAndNetworkControls() {
         {!data.faultRules.length &&
           !data.pausedLinks.length &&
           !data.networkConditions.length && (
-            <Empty>No active controls reported by the Server.</Empty>
+            <Empty>No hay controles activos configurados en el Servidor.</Empty>
           )}
       </Section>
     </>

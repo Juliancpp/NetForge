@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .classroom import ClassroomAdmission
 from .config import ServerConfig
 from .connections import ConnectionManager
 from .dispatcher import FrameDispatcher
@@ -20,6 +21,7 @@ from .vlan import VlanManager
 class ServerState:
     def __init__(self, config: ServerConfig) -> None:
         self.config = config
+        self.classroom = ClassroomAdmission(config)
         self.persistence = ServerPersistence(config)
         self.events = EventBus(config.event_history_limit, self.persistence.event)
         self.faults = FaultEngine()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -19,6 +20,7 @@ from netforge.protocol import (
     encode_control,
 )
 
+from ..classroom import ClassroomAdmissionError
 from ..models import RegisteredNode
 from ..registry import DuplicateIdentityError, RegistryError
 from ..telemetry import TelemetryError
@@ -44,7 +46,18 @@ async def send_error(
 async def complete_registration(websocket: WebSocket, hello: Hello) -> RegisteredNode:
     state = websocket.app.state.netforge
     remote_ip = websocket.client.host if websocket.client else None
-    node = await state.registry.register(hello, remote_ip)
+    await state.classroom.consume(
+        hello.admission_ticket, hello.node_id, hello.virtual_mac
+    )
+    node = await state.registry.register(
+        hello,
+        remote_ip,
+        max_sessions=(
+            state.config.classroom_max_sessions
+            if state.config.classroom_enabled
+            else None
+        ),
+    )
     state.persistence.session_opened(node)
     await state.connections.bind(node.session_id, websocket)
     state.events.emit(
@@ -72,12 +85,38 @@ async def complete_registration(websocket: WebSocket, hello: Hello) -> Registere
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
-    await websocket.accept()
     state = websocket.app.state.netforge
+    origin = websocket.headers.get("origin")
+    if (
+        state.config.classroom_enabled
+        and origin is not None
+        and origin not in state.config.classroom_allowed_origins
+    ):
+        await websocket.close(code=1008, reason="WebSocket Origin is not allowed")
+        return
+    await websocket.accept()
     session_id: UUID | None = None
+    handshake_deadline = (
+        asyncio.get_running_loop().time() + state.config.classroom_handshake_timeout_s
+    )
     try:
         while True:
-            message = await websocket.receive()
+            try:
+                message = await (
+                    asyncio.wait_for(
+                        websocket.receive(),
+                        timeout=max(
+                            0.001,
+                            handshake_deadline - asyncio.get_running_loop().time(),
+                        ),
+                    )
+                    if session_id is None
+                    else websocket.receive()
+                )
+            except TimeoutError:
+                await send_error(websocket, "HANDSHAKE_TIMEOUT", "HELLO was not received in time")
+                await websocket.close(code=1008, reason="HELLO timeout")
+                break
             if message["type"] == "websocket.disconnect":
                 break
             text = message.get("text")
@@ -104,9 +143,22 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         continue
                     try:
                         node = await complete_registration(websocket, control)
+                    except ClassroomAdmissionError as exc:
+                        await send_error(
+                            websocket,
+                            "ADMISSION_REJECTED",
+                            str(exc),
+                            control.request_id,
+                        )
+                        continue
                     except DuplicateIdentityError as exc:
                         await send_error(
                             websocket, "DUPLICATE_IDENTITY", str(exc), control.request_id
+                        )
+                        continue
+                    except RegistryError as exc:
+                        await send_error(
+                            websocket, "REGISTRATION_REJECTED", str(exc), control.request_id
                         )
                         continue
                     session_id = node.session_id
@@ -164,6 +216,31 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         node_id=record.node_id,
                         details={"report_sequence": control.report_sequence},
                     )
+                    for transfer in record.changed_transfers:
+                        category = (
+                            "FILE_TRANSFER_COMPLETED"
+                            if transfer.status == "COMPLETED"
+                            else "FILE_TRANSFER_FAILED"
+                            if transfer.status in {"FAILED", "CANCELLED"}
+                            else "FILE_TRANSFER_PROGRESS"
+                        )
+                        state.events.emit(
+                            category,
+                            "Agent reported file transfer state",
+                            session_id=record.session_id,
+                            node_id=record.node_id,
+                            details={
+                                "transfer_id": str(transfer.transfer_id),
+                                "direction": transfer.direction,
+                                "status": transfer.status,
+                                "total_bytes": transfer.total_bytes,
+                                "confirmed_bytes": transfer.confirmed_bytes,
+                                "total_chunks": transfer.total_chunks,
+                                "completed_chunks": transfer.completed_chunks,
+                                "retransmissions": transfer.retransmissions,
+                                "integrity_verified": transfer.integrity_verified,
+                            },
+                        )
                     state.persistence.telemetry(record)
                     continue
                 if isinstance(control, Control):

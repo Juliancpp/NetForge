@@ -1,5 +1,7 @@
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
+  ArrowRight,
   Cable,
   FileText,
   GitBranch,
@@ -13,20 +15,25 @@ import { NetworkChart } from "@/components/charts/network-chart";
 import { Badge, Notice, PageHeading, Section } from "@/components/shared/ui";
 import { NetworkTopology } from "@/components/topology/network-topology";
 import { MetricGrid } from "@/features/dashboard/overview";
+import {
+  translateConnectionState,
+  translateEventCategory,
+  translateTransmissionState,
+} from "@/lib/i18n/es";
 import { useNetwork } from "@/services/network";
 
 export function TopologyScreen() {
   return (
     <>
       <PageHeading
-        title="Network Topology"
-        description="Logical topology rendered from demonstrative service fixtures."
+        title="Topología de red"
+        description="Topología lógica representada a partir de los datos de demostración."
       />
       <Notice>
-        Topology reflects demo fixtures only; it does not discover or configure
-        physical network equipment.
+        La topología muestra datos de demostración; no descubre ni configura
+        equipos físicos reales fuera de NetForge.
       </Notice>
-      <Section title="Laboratory topology" icon={<Network />}>
+      <Section title="Topología de laboratorio" icon={<Network />}>
         <NetworkTopology large />
       </Section>
     </>
@@ -37,19 +44,19 @@ export function MetricsScreen() {
   return (
     <>
       <PageHeading
-        title="Performance Metrics"
-        description="Fixture-based visualizations reserved for future backend measurements."
+        title="Métricas de rendimiento"
+        description="Visualizaciones basadas en el modo demostración para explicar RTT y goodput."
       />
       <Notice>
-        Values below are sample fixtures, not measurements from a running
-        laboratory.
+        Los valores mostrados abajo corresponden a datos de demostración y no a
+        mediciones de una sesión real en curso.
       </Notice>
       <MetricGrid />
       <div className="overview-grid">
-        <Section title="Throughput fixture" icon={<Activity />}>
+        <Section title="Goodput de demostración" icon={<Activity />}>
           <NetworkChart metric="throughput" compare />
         </Section>
-        <Section title="Round-trip time fixture" icon={<Activity />}>
+        <Section title="RTT de demostración (ms)" icon={<Activity />}>
           <NetworkChart metric="rtt" compare />
         </Section>
       </div>
@@ -79,16 +86,42 @@ export function PendingScreen({
         <div className="empty">
           <Icon size={28} />
           <strong className="block text-sm text-foreground">
-            Pending backend integration
+            Integración de backend pendiente
           </strong>
           <p className="mx-auto mt-2 max-w-md leading-relaxed">
-            This workspace surface has been reserved in Phase 01. It
-            intentionally has no control buttons until its server contract and
-            behavior are implemented.
+            Esta superficie está reservada hasta conectar el contrato de
+            servidor correspondiente.
           </p>
         </div>
       </section>
     </>
+  );
+}
+
+export function AgentUnavailableNotice({
+  error,
+  note,
+}: {
+  error: string;
+  note?: string | undefined;
+}) {
+  return (
+    <Notice>
+      <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+        <span>
+          {error}
+          {note ? ` ${note}` : ""} Esta interfaz requiere un servicio local de
+          Python (Native Agent).
+        </span>
+        <Link
+          to="/join"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-current px-3 py-1 font-medium text-foreground hover:bg-secondary"
+        >
+          Unirse al aula desde el navegador
+          <ArrowRight size={14} />
+        </Link>
+      </div>
+    </Notice>
   );
 }
 
@@ -98,17 +131,23 @@ export function AgentOverview() {
   return (
     <>
       <PageHeading
-        title="Agent Overview"
-        description="Live state reported by the local NetForge Agent."
+        title="Resumen del Native Agent"
+        description="Estado en vivo reportado por el servicio local Python de NetForge."
       />
       {data.connectivity.agentError && (
-        <Notice>
-          {data.connectivity.agentError} No synthetic Agent data is shown.
-        </Notice>
+        <AgentUnavailableNotice
+          error={data.connectivity.agentError}
+          note="No se muestran datos ficticios del agente."
+        />
       )}
       <div className="overview-grid">
-        <Section title="Connection state" icon={<Cable />}>
-          <div className="p-5" data-testid="agent-connection-state">
+        <Section title="Estado de conexión" icon={<Cable />}>
+          <div
+            className="p-5"
+            data-testid="agent-connection-state"
+            data-nfp-state={data.connection}
+            data-api-state={data.connectivity.agentApi}
+          >
             <div className="flex flex-wrap gap-2">
               <Badge
                 tone={
@@ -117,12 +156,12 @@ export function AgentOverview() {
                     : "warning"
                 }
               >
-                Backend {data.connectivity.agentApi}
+                Backend {translateConnectionState(data.connectivity.agentApi)}
               </Badge>
               <Badge
                 tone={data.connection === "connected" ? "success" : "warning"}
               >
-                NFP {data.connection}
+                NFP {translateConnectionState(data.connection)}
               </Badge>
               <Badge
                 tone={
@@ -131,100 +170,100 @@ export function AgentOverview() {
                     : "warning"
                 }
               >
-                Events {data.connectivity.agentEvents}
+                Eventos {translateConnectionState(data.connectivity.agentEvents)}
               </Badge>
             </div>
             <dl className="detail-list">
               <div>
-                <dt>Agent REST</dt>
+                <dt>API REST del agente</dt>
                 <dd>{data.settings.apiUrl}</dd>
               </div>
               <div>
-                <dt>Events WebSocket</dt>
+                <dt>WebSocket de eventos</dt>
                 <dd>{data.settings.wsUrl}</dd>
               </div>
               <div>
-                <dt>Server NFP</dt>
+                <dt>Servidor NFP</dt>
                 <dd>{identity?.serverUrl ?? data.settings.address}</dd>
               </div>
               <div>
-                <dt>Last update</dt>
+                <dt>Última actualización</dt>
                 <dd>{data.updatedAt}</dd>
               </div>
             </dl>
           </div>
         </Section>
-        <Section title="Agent identity" icon={<Network />}>
+        <Section title="Identidad del agente" icon={<Network />}>
           <div className="p-5" data-testid="agent-identity">
             <dl className="detail-list">
               <div>
                 <dt>Node ID</dt>
-                <dd>{identity?.nodeId ?? "Unavailable"}</dd>
+                <dd>{identity?.nodeId ?? "No disponible"}</dd>
               </div>
               <div>
-                <dt>Hostname</dt>
-                <dd>{identity?.hostname ?? "Unavailable"}</dd>
+                <dt>Nombre de host</dt>
+                <dd>{identity?.hostname ?? "No disponible"}</dd>
               </div>
               <div>
-                <dt>Virtual MAC</dt>
-                <dd>{identity?.virtualMac ?? "Unavailable"}</dd>
+                <dt>MAC virtual</dt>
+                <dd>{identity?.virtualMac ?? "No disponible"}</dd>
               </div>
               <div>
-                <dt>Session UUID</dt>
+                <dt>UUID de sesión</dt>
                 <dd>{data.session}</dd>
               </div>
               <div>
-                <dt>VLAN</dt>
-                <dd>{identity?.vlanId ?? "Unavailable"}</dd>
+                <dt>VLAN lógica</dt>
+                <dd>{identity?.vlanId ?? "No disponible"}</dd>
               </div>
               <div>
-                <dt>Connected peers</dt>
-                <dd>{identity?.peers ?? "Unavailable"}</dd>
+                <dt>Pares conectados</dt>
+                <dd>{identity?.peers ?? "No disponible"}</dd>
               </div>
             </dl>
           </div>
         </Section>
       </div>
       <div className="overview-grid">
-        <Section title="Local metrics" icon={<Activity />}>
+        <Section title="Métricas locales" icon={<Activity />}>
           <div className="p-5" data-testid="agent-metrics">
             <dl className="detail-list">
               <div>
-                <dt>RTT average</dt>
+                <dt>RTT promedio</dt>
                 <dd>
                   {data.metrics.rtt === null
-                    ? "Unavailable"
+                    ? "No disponible"
                     : `${data.metrics.rtt.toFixed(2)} ms`}
                 </dd>
               </div>
               <div>
-                <dt>Transmissions</dt>
+                <dt>Transmisiones</dt>
                 <dd>{data.metrics.agentTransmissions}</dd>
               </div>
               <div>
-                <dt>NFP bytes</dt>
+                <dt>Bytes NFP</dt>
                 <dd>{data.metrics.agentNfpBytes}</dd>
               </div>
               <div>
-                <dt>Retransmissions</dt>
+                <dt>Retransmisiones</dt>
                 <dd>{data.metrics.retransmissions}</dd>
               </div>
               <div>
-                <dt>CRC errors</dt>
+                <dt>Errores CRC</dt>
                 <dd>{data.metrics.crcErrors}</dd>
               </div>
               <div>
-                <dt>Active transfers</dt>
+                <dt>Transferencias activas</dt>
                 <dd>{data.metrics.activeTransfers}</dd>
               </div>
               <div>
-                <dt>Transfer history</dt>
+                <dt>Historial de transferencias</dt>
                 <dd>{data.transfers.length}</dd>
               </div>
             </dl>
           </div>
         </Section>
-        <Section title="Recent Agent events" icon={<Activity />}>
+        <Section title="Eventos recientes del agente" icon={<Activity />}>
           {data.agentEvents.slice(0, 6).map((event) => (
             <div className="event-row" key={event.id}>
               <div
@@ -234,7 +273,9 @@ export function AgentOverview() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2">
-                  <span className="mono text-[9px]">{event.category}</span>
+                  <span className="mono text-[9px]">
+                    {translateEventCategory(event.category)} ({event.category})
+                  </span>
                   <time>{event.timestamp}</time>
                 </div>
                 <p>{event.message}</p>
@@ -242,7 +283,7 @@ export function AgentOverview() {
             </div>
           ))}
           {!data.agentEvents.length && (
-            <div className="empty">No Agent events available.</div>
+            <div className="empty">No hay eventos recientes del agente.</div>
           )}
         </Section>
       </div>
@@ -255,14 +296,14 @@ export function AgentMessages() {
   return (
     <>
       <PageHeading
-        title="Messages"
-        description="Read-only message fixtures for the agent-side conversation surface."
+        title="Mensajes (modo demostración)"
+        description="Historial de mensajes de ejemplo en modo demostración."
       />
       <Notice>
-        Sending is unavailable until an agent backend and delivery contract
-        exist.
+        El envío real de mensajes requiere un backend de agente activo o el modo
+        Browser Agent en el aula.
       </Notice>
-      <Section title="Demo message history" icon={<MessageSquare />}>
+      <Section title="Historial de mensajes demo" icon={<MessageSquare />}>
         <div className="message-history">
           {data.messages.map((message) => (
             <article
@@ -275,7 +316,7 @@ export function AgentMessages() {
                   {message.source} → {message.destination}
                 </span>
                 <span>{message.timestamp}</span>
-                <span>{message.status}</span>
+                <span>{translateTransmissionState(message.status)}</span>
               </div>
             </article>
           ))}
@@ -290,20 +331,20 @@ export function AgentConnection() {
   return (
     <>
       <PageHeading
-        title="Connection Settings"
-        description="Configuration fields are displayed for integration planning only."
+        title="Configuración de conexión (modo demo)"
+        description="Parámetros visibles únicamente como referencia de demostración."
       />
-      <Notice>No connection attempt is available in demo mode.</Notice>
-      <Section title="Agent configuration" icon={<Settings />}>
+      <Notice>En modo demo no se inicia una conexión WebSocket real.</Notice>
+      <Section title="Configuración del agente" icon={<Settings />}>
         <div className="form-section">
           <div className="form-grid">
             {[
-              ["Agent name", data.settings.name],
-              ["Server address", "Not configured"],
-              ["API URL", "Not configured"],
-              ["WebSocket URL", "Not configured"],
-              ["ACK timeout", `${data.settings.ackTimeout} ms`],
-              ["Maximum retries", String(data.settings.maxRetries)],
+              ["Nombre del agente", data.settings.name],
+              ["Dirección del servidor", "No configurado"],
+              ["URL de API", "No configurado"],
+              ["URL WebSocket", "No configurado"],
+              ["Timeout de ACK", `${data.settings.ackTimeout} ms`],
+              ["Máximo de reintentos", String(data.settings.maxRetries)],
             ].map(([label, value]) => (
               <label key={label} className="field-label">
                 {label}
@@ -312,8 +353,8 @@ export function AgentConnection() {
             ))}
           </div>
           <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
-            Editable connection configuration and persistence await the Python
-            service contract.
+            La configuración editable y persistente depende del servicio local
+            Python Native Agent.
           </p>
         </div>
       </Section>
@@ -325,8 +366,8 @@ export function AgentTransferNotice() {
   return (
     <div className="notice">
       <FileText />
-      Transfer records are demo fixtures; no file bytes can be sent or received
-      in this phase.
+      Los registros de transferencia pertenecen al modo demo; no se transmiten
+      bytes reales de archivos.
     </div>
   );
 }

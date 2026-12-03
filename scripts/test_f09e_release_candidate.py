@@ -189,10 +189,10 @@ async def scenario_start(browser: Browser):
     )
     await browser.navigate("/server/topology")
     text = await browser.wait_text("f09-agent-b")
-    assert "f09-agent-a" in text and "DEMO MODE" not in text
+    assert "f09-agent-a" in text and "MODO DEMO" not in text
     await browser.screenshot("01-start-topology.png")
     await browser.navigate("/server/metrics")
-    telemetry_text = await browser.wait_text("Distributed Agent telemetry")
+    telemetry_text = await browser.wait_text("Telemetría distribuida por Agente")
     assert "AVAILABLE" in telemetry_text
     await browser.screenshot("01-start-telemetry.png")
     return {"sessions": [item["session_id"] for item in registered], "vlan": 10}
@@ -561,7 +561,7 @@ async def scenario_persistence(browser: Browser):
     history = request_json(SERVER, "/api/v1/history/sessions")[1]["items"]
     assert old_sessions.intersection(item["session_id"] for item in history)
     await browser.call("Page.navigate", {"url": FRONTEND_A + "/server/history"})
-    await browser.wait_text("Historical Data")
+    await browser.wait_text("Historial persistente (SQLite)")
     await browser.screenshot("06-server-history-restart.png")
 
     transfer_id = str(artifacts["verified_transfer_id"])
@@ -598,15 +598,15 @@ async def scenario_recovery(browser: Browser):
     os.kill(agent_a_pid, signal.SIGSTOP)
     try:
         await browser.call("Page.navigate", {"url": FRONTEND_A + "/agent"})
-        text = await browser.wait_text("Agent API error", timeout=12)
-        assert "DEMO MODE" not in text
+        text = await browser.wait_text("API Agent: Error", timeout=12)
+        assert "MODO DEMO" not in text
         await browser.screenshot("07-agent-backend-unavailable.png")
     finally:
         try:
             os.kill(agent_a_pid, signal.SIGCONT)
         except ProcessLookupError:
             pass
-    await browser.wait_text("API connected", timeout=12)
+    await browser.wait_text("API Agent: Conectado", timeout=12)
     await browser.screenshot("07-agent-backend-recovered.png")
     return {"frontend_recovered": True, "fixtures_used": False}
 

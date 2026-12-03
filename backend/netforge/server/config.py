@@ -31,6 +31,16 @@ class ServerConfig:
     persistence_session_limit: int = 10000
     persistence_transmission_limit: int = 10000
     persistence_transfer_limit: int = 10000
+    classroom_enabled: bool = False
+    classroom_name: str = "NetForge Classroom"
+    classroom_admission_code: str | None = None
+    classroom_require_admission: bool = False
+    classroom_max_sessions: int = 64
+    classroom_ticket_ttl_s: float = 60.0
+    classroom_pending_ticket_limit: int = 256
+    classroom_admission_attempts_per_minute: int = 20
+    classroom_handshake_timeout_s: float = 10.0
+    classroom_allowed_origins: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.default_vlan_id not in self.vlan_ids:
@@ -60,3 +70,15 @@ class ServerConfig:
             or self.persistence_write_delay_s < 0
         ):
             raise ValueError("persistence limits are invalid")
+        if not self.classroom_name.strip() or len(self.classroom_name) > 128:
+            raise ValueError("classroom_name must contain 1-128 characters")
+        if self.classroom_require_admission and not self.classroom_admission_code:
+            raise ValueError("classroom admission requires a non-empty code")
+        if (
+            self.classroom_max_sessions < 1
+            or self.classroom_pending_ticket_limit < 1
+            or self.classroom_admission_attempts_per_minute < 1
+            or self.classroom_ticket_ttl_s <= 0
+            or self.classroom_handshake_timeout_s <= 0
+        ):
+            raise ValueError("classroom limits must be positive")

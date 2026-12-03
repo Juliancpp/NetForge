@@ -2,7 +2,12 @@ import type { ZodType } from "zod";
 import { ApiContractError, ApiError } from "./errors";
 
 export interface ApiClient {
-  get<T>(path: string, schema: ZodType<T>, signal?: AbortSignal): Promise<T>;
+  get<T>(
+    path: string,
+    schema: ZodType<T>,
+    signal?: AbortSignal,
+    headers?: HeadersInit,
+  ): Promise<T>;
   post<T>(
     path: string,
     schema: ZodType<T>,
@@ -55,7 +60,7 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
       const response = await fetch(url, init);
       if (!response.ok) {
         throw new ApiError(
-          `Backend returned HTTP ${response.status}.`,
+          `El backend respondió con HTTP ${response.status}.`,
           url,
           response.status,
         );
@@ -67,8 +72,8 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
     } catch (error) {
       if (error instanceof ApiError) throw error;
       const message = timeout.signal.aborted
-        ? "Backend request timed out."
-        : "Backend unavailable.";
+        ? "Tiempo de espera agotado al consultar el backend."
+        : "Backend no disponible.";
       throw new ApiError(message, url, null, error);
     } finally {
       clearTimeout(timer);
@@ -87,7 +92,7 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
       });
       if (!response.ok)
         throw new ApiError(
-          `Backend returned HTTP ${response.status}.`,
+          `El backend respondió con HTTP ${response.status}.`,
           url,
           response.status,
         );
@@ -98,8 +103,8 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
       if (error instanceof ApiError) throw error;
       throw new ApiError(
         timeout.signal.aborted
-          ? "Backend request timed out."
-          : "Backend unavailable.",
+          ? "Tiempo de espera agotado al consultar el backend."
+          : "Backend no disponible.",
         url,
         null,
         error,
@@ -119,7 +124,7 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
       });
       if (!response.ok)
         throw new ApiError(
-          `Backend returned HTTP ${response.status}.`,
+          `El backend respondió con HTTP ${response.status}.`,
           url,
           response.status,
         );
@@ -133,8 +138,8 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
       if (error instanceof ApiError) throw error;
       throw new ApiError(
         timeout.signal.aborted
-          ? "Backend request timed out."
-          : "Backend unavailable.",
+          ? "Tiempo de espera agotado al consultar el backend."
+          : "Backend no disponible.",
         url,
         null,
         error,
@@ -144,8 +149,8 @@ export function createApiClient(baseUrl: string, timeoutMs: number): ApiClient {
     }
   }
   return {
-    get: (path, schema, signal) =>
-      request("GET", path, schema, undefined, undefined, signal),
+    get: (path, schema, signal, headers) =>
+      request("GET", path, schema, undefined, headers, signal),
     post: (path, schema, body, headers) =>
       request("POST", path, schema, body, headers),
     put: (path, schema, body, headers) =>

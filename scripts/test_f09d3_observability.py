@@ -181,9 +181,12 @@ async def test_distributed_telemetry(browser: Browser):
         )
     )
     await navigate(browser, FRONTEND_A, "/server/metrics")
-    text = await browser.wait_text("Distributed Agent telemetry", timeout=12)
+    text = await browser.wait_text("Telemetría distribuida por Agente", timeout=12)
     assert "f09-agent-a" in text and "f09-agent-b" in text
-    assert "Server observed" in text and "Agent reported aggregate" in text
+    assert (
+        "Observado directamente por Server" in text
+        and "Agregado reportado por Agents" in text
+    )
     await browser.screenshot("f09-d3-distributed-telemetry.png")
     print("PASS test_server_ui_distributed_telemetry_reflects_real_agent_metrics")
 
@@ -246,8 +249,8 @@ async def test_server_restart_history(browser: Browser):
     restored = history("sessions")
     assert prior_sessions.intersection(item["session_id"] for item in restored["items"])
     await navigate(browser, FRONTEND_A, "/server/history")
-    text = await browser.wait_text("Historical Data", timeout=12)
-    assert "sessions" in text and "No synthetic" not in text
+    text = await browser.wait_text("Historial persistente (SQLite)", timeout=12)
+    assert "sessions" in text and "No se sustituyen filas históricas ficticias" not in text
     await set_control(browser, "history-page-size", "25")
     await set_control(browser, "history-category", "events")
     await asyncio.sleep(0.8)
@@ -292,7 +295,7 @@ async def test_agent_restart_download(browser: Browser):
     assert published.exists()
     published.write_bytes(b"modified")
     await click(browser, f"persistent-download-{transfer_id}")
-    await browser.wait_text("Backend returned HTTP 404", timeout=8)
+    await browser.wait_text("El backend respondió con HTTP 404", timeout=8)
     assert await evaluate(
         browser,
         f"document.querySelector('[data-testid={json.dumps(f'persistent-download-{transfer_id}')}').disabled",
@@ -305,8 +308,8 @@ async def test_agent_restart_download(browser: Browser):
 
 async def test_persistence_health(browser: Browser):
     await navigate(browser, FRONTEND_A, "/server/metrics")
-    await browser.wait_text("Server persistence")
-    assert "Healthy" in await browser.text()
+    await browser.wait_text("Persistencia SQLite · Servidor")
+    assert "Saludable" in await browser.text()
     await restart_server(slow_writes=0.25)
     mac_b = node("f09-agent-b")["virtual_mac"]
     for index in range(18):
@@ -326,14 +329,14 @@ async def test_persistence_health(browser: Browser):
         ),
         timeout=15,
     )
-    await browser.wait_text("Degraded", timeout=12)
+    await browser.wait_text("Degradada", timeout=12)
     assert "f09-agent-a" in await browser.text()
     await navigate(browser, FRONTEND_A, "/server/history")
-    text = await browser.wait_text("Historical Data")
-    assert "DEMO MODE" not in text
+    text = await browser.wait_text("Historial persistente (SQLite)")
+    assert "MODO DEMO" not in text
     await restart_server()
     await navigate(browser, FRONTEND_A, "/server/metrics")
-    await browser.wait_text("Healthy", timeout=12)
+    await browser.wait_text("Saludable", timeout=12)
     await browser.screenshot("f09-d3-persistence-health-recovered.png")
     print("PASS test_ui_persistence_health_and_history_errors_are_visible")
 

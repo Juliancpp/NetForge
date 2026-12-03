@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AgentRouteImport } from './routes/agent'
+import { Route as JoinRouteImport } from './routes/join'
 import { Route as ServerRouteImport } from './routes/server'
 import { Route as AgentIndexRouteImport } from './routes/agent/index'
 import { Route as AgentSectionRouteImport } from './routes/agent/$section'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const AgentRoute = AgentRouteImport.update({
   id: '/agent',
   path: '/agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinRoute = JoinRouteImport.update({
+  id: '/join',
+  path: '/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ServerRoute = ServerRouteImport.update({
@@ -56,6 +62,7 @@ const ServerSectionRoute = ServerSectionRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/agent': typeof AgentRouteWithChildren
+  '/join': typeof JoinRoute
   '/server': typeof ServerRouteWithChildren
   '/agent/$section': typeof AgentSectionRoute
   '/server/$section': typeof ServerSectionRoute
@@ -64,6 +71,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/join': typeof JoinRoute
   '/agent/$section': typeof AgentSectionRoute
   '/server/$section': typeof ServerSectionRoute
   '/agent': typeof AgentIndexRoute
@@ -73,6 +81,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/agent': typeof AgentRouteWithChildren
+  '/join': typeof JoinRoute
   '/server': typeof ServerRouteWithChildren
   '/agent/$section': typeof AgentSectionRoute
   '/server/$section': typeof ServerSectionRoute
@@ -84,17 +93,25 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/agent'
+    | '/join'
     | '/server'
     | '/agent/$section'
     | '/server/$section'
     | '/agent/'
     | '/server/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/agent/$section' | '/server/$section' | '/agent' | '/server'
+  to:
+    | '/'
+    | '/join'
+    | '/agent/$section'
+    | '/server/$section'
+    | '/agent'
+    | '/server'
   id:
     | '__root__'
     | '/'
     | '/agent'
+    | '/join'
     | '/server'
     | '/agent/$section'
     | '/server/$section'
@@ -105,6 +122,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AgentRoute: typeof AgentRouteWithChildren
+  JoinRoute: typeof JoinRoute
   ServerRoute: typeof ServerRouteWithChildren
 }
 
@@ -122,6 +140,13 @@ declare module '@tanstack/react-router' {
       path: '/agent'
       fullPath: '/agent'
       preLoaderRoute: typeof AgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join': {
+      id: '/join'
+      path: '/join'
+      fullPath: '/join'
+      preLoaderRoute: typeof JoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/server': {
@@ -190,6 +215,7 @@ const ServerRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AgentRoute: AgentRouteWithChildren,
+  JoinRoute: JoinRoute,
   ServerRoute: ServerRouteWithChildren,
 }
 export const routeTree = rootRouteImport

@@ -22,6 +22,7 @@ class AgentConfig:
     frame_history_size: int = 500
     ack_timeout_s: float = 1.0
     max_retransmissions: int = 3
+    admission_ticket: str | None = None
     cors_origins: tuple[str, ...] = (
         "http://127.0.0.1:5173",
         "http://localhost:5173",
@@ -84,6 +85,8 @@ class AgentConfig:
             raise ValueError("event and frame history sizes must be positive")
         if self.ack_timeout_s <= 0 or self.max_retransmissions < 0:
             raise ValueError("ARQ timeout must be positive and retransmissions non-negative")
+        if self.admission_ticket is not None and not 32 <= len(self.admission_ticket) <= 256:
+            raise ValueError("admission_ticket must contain 32-256 characters")
         if (
             self.telemetry_interval_s <= 0
             or not 1 <= self.telemetry_transmission_limit <= 64

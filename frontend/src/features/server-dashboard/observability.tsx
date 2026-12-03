@@ -1,9 +1,27 @@
-import { Activity, GitBranch, Network } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { Activity, ArrowRight, GitBranch, Network } from "lucide-react";
 import { NetworkChart } from "@/components/charts/network-chart";
-import { Empty, Notice, PageHeading, Section } from "@/components/shared/ui";
+import { AgentDetails } from "@/components/networking/inspectors";
+import {
+  Badge,
+  Empty,
+  Notice,
+  PageHeading,
+  Section,
+} from "@/components/shared/ui";
 import { NetworkTopology } from "@/components/topology/network-topology";
+import { Button } from "@/components/ui/button";
 import { PersistenceHealth } from "@/components/workspace/persistence-health";
+import {
+  translateDirection,
+  translateEventCategory,
+  translateTelemetryStatus,
+  translateTransferStatus,
+  translateTransmissionState,
+} from "@/lib/i18n/es";
 import { useNetwork } from "@/services/network";
+import type { Agent } from "@/types/network";
 
 function scalar(value: unknown) {
   return typeof value === "string" || typeof value === "number"
@@ -13,24 +31,40 @@ function scalar(value: unknown) {
 
 export function ServerTopology() {
   const data = useNetwork();
+  const [selected, setSelected] = useState<Agent | null>(null);
   return (
     <>
       <PageHeading
-        title="Network Topology"
-        description="Live logical NFP topology grouped deterministically by VLAN."
+        title="Topología de red interactiva"
+        description="Vista lógica del switch NFP agrupada por VLAN y diferenciada de la infraestructura WLAN física declarada."
+        action={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/server/$section" params={{ section: "flow" }}>
+              Flujo de comunicación
+              <ArrowRight size={14} />
+            </Link>
+          </Button>
+        }
       />
       {data.connectivity.serverError && (
         <Notice>
-          {data.connectivity.serverError} No fixture topology is substituted.
+          {data.connectivity.serverError} No se sustituye con topología ficticia.
         </Notice>
       )}
       <Notice>
-        This is the Server's logical switching view. It does not represent
-        physical WLAN associations or direct Agent-to-Agent links.
+        Topología lógica de conmutación del Servidor NetForge: representa el AP
+        físico declarado y las rutas lógicas NFP sobre WebSocket, no un mapa físico
+        de radio enlaces Wi‑Fi ni enlaces directos entre pares.
       </Notice>
-      <Section title="Logical switch and registered Agents" icon={<Network />}>
-        <NetworkTopology large />
+      <Section
+        title="Switch lógico NFP y dispositivos registrados"
+        icon={<Network />}
+      >
+        <NetworkTopology large onSelect={setSelected} />
       </Section>
+      {selected && (
+        <AgentDetails agent={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   );
 }
@@ -56,15 +90,23 @@ export function FlowInspector() {
   return (
     <>
       <PageHeading
-        title="Flow Inspector"
-        description="Correlated observations from the Server's bounded event stream."
+        title="Flujos NFP correlacionados"
+        description="Observaciones agrupadas por sesión origen, MAC, secuencia, tipo y VLAN a partir del flujo de eventos del Servidor."
+        action={
+          <Button variant="secondary" size="sm" asChild>
+            <Link to="/server/$section" params={{ section: "flow" }}>
+              Abrir diagrama de secuencia
+              <ArrowRight size={14} />
+            </Link>
+          </Button>
+        }
       />
       <Notice>
-        A forwarding or scheduled-delivery event confirms only what the Server
-        observed. It does not confirm that the remote application accepted a
-        message.
+        Un evento de reenvío o entrega programada confirma solo lo que observó
+        el Servidor; la confirmación de aplicación depende del ACK reportado por
+        el agente emisor.
       </Notice>
-      <Section title="Observed NFP flows" icon={<GitBranch />}>
+      <Section title="Flujos NFP observados por el Servidor" icon={<GitBranch />}>
         {[...groups.entries()]
           .slice(-64)
           .reverse()
@@ -93,7 +135,10 @@ export function FlowInspector() {
                       <span className="mono mr-3 text-muted-foreground">
                         {event.timestamp}
                       </span>
-                      <strong>{event.category}</strong> — {event.message}
+                      <strong>
+                        {translateEventCategory(event.category)} ({event.category})
+                      </strong>{" "}
+                      — {event.message}
                     </li>
                   ))}
                 </ol>
@@ -101,36 +146,41 @@ export function FlowInspector() {
             );
           })}
         {!groups.size && (
-          <Empty>No frame correlation data has been observed.</Empty>
+          <Empty>No se han observado datos de correlación de tramas.</Empty>
         )}
       </Section>
-      <Section title="Agent-reported outcomes" icon={<GitBranch />}>
+      <Section
+        title="Resultados reportados por los agentes"
+        icon={<GitBranch />}
+      >
         <div className="table-scroll">
           <table className="data-table" data-testid="distributed-flow-reports">
             <thead>
               <tr>
-                <th>Source</th>
-                <th>Flow key</th>
-                <th>State</th>
-                <th>Attempts</th>
+                <th>Origen de reporte</th>
+                <th>Clave del flujo</th>
+                <th>Estado</th>
+                <th>Intentos</th>
                 <th>RTT</th>
               </tr>
             </thead>
             <tbody>
               {data.distributedTransmissions.map((item) => (
                 <tr key={`${item.reportingSessionId}-${item.id}`}>
-                  <td>Agent reported · {item.reportingNodeId}</td>
+                  <td>Reportado por Agent · {item.reportingNodeId}</td>
                   <td className="mono">
                     {item.sourceMac} → {item.destinationMac} · VLAN {item.vlan}{" "}
                     · seq {item.sequence} · {item.frameType}
                   </td>
-                  <td>{item.state}</td>
                   <td>
-                    {item.attempts} ({item.retransmissions} retries)
+                    {translateTransmissionState(item.state)} ({item.state})
+                  </td>
+                  <td>
+                    {item.attempts} ({item.retransmissions} reintentos)
                   </td>
                   <td>
                     {item.rttMs === null
-                      ? "Unavailable"
+                      ? "No disponible"
                       : `${item.rttMs.toFixed(2)} ms`}
                   </td>
                 </tr>
@@ -139,11 +189,14 @@ export function FlowInspector() {
           </table>
         </div>
         {!data.distributedTransmissions.length && (
-          <Empty>No Agent-reported terminal outcomes can be correlated.</Empty>
+          <Empty>
+            Ningún agente ha reportado resultados terminales correlacionables.
+          </Empty>
         )}
         <p className="p-4 text-xs text-muted-foreground">
-          Server observations and Agent reports are separate evidence sources.
-          Telemetry is not cryptographic proof of delivery.
+          Las observaciones del Servidor y los reportes de los agentes son
+          fuentes de evidencia independientes con relojes monotónicos locales no
+          sincronizados.
         </p>
       </Section>
     </>
@@ -153,73 +206,189 @@ export function FlowInspector() {
 export function ServerMetrics() {
   const data = useNetwork();
   const details = data.serverMetricDetails;
-  const values: Array<[string, number | null, string]> = [
-    ["Frames received", data.metrics.frames, "validated cumulative frames"],
-    ["Rejected frames", details.rejectedFrames, "bounded event count"],
-    ["Known forwarding", data.metrics.forwarded, "successfully queued copies"],
-    ["Flooding decisions", data.metrics.flooded, "unknown unicast decisions"],
-    ["Flooded copies", details.floodCopies, "scheduled egress copies"],
-    ["Filtered frames", details.filteredFrames, "ingress-port filters"],
-    ["VLAN drops", details.vlanDrops, "isolation decisions"],
-    ["Fault drops", data.metrics.faultDrops, "Server drop counter"],
-    ["ACK drops", details.ackDrops, "bounded event count"],
-    ["Corrupted copies", details.corruptedCopies, "bounded event count"],
-    ["Packet-loss drops", details.packetLossDrops, "bounded event count"],
-    ["Scheduler pending", data.metrics.schedulerQueueDepth, "current queue"],
-    ["Scheduler active", details.schedulerActive, "current active deliveries"],
-    ["Scheduler capacity", details.schedulerCapacity, "configured maximum"],
-    ["Scheduler overflow", details.schedulerOverflow, "cumulative rejects"],
+  const values: Array<[string, number | null, string, string]> = [
+    [
+      "Tramas recibidas",
+      data.metrics.frames,
+      "tramas",
+      "Tramas NFP válidas acumuladas en el Servidor",
+    ],
+    [
+      "Tramas rechazadas / CRC",
+      details.rejectedFrames,
+      "tramas",
+      "Desajustes CRC32 o cabecera inválida",
+    ],
+    [
+      "Tramas reenviadas (FORWARD)",
+      data.metrics.forwarded,
+      "copias",
+      "Copias unicast hacia MAC aprendida",
+    ],
+    [
+      "Inundaciones (FLOOD)",
+      data.metrics.flooded,
+      "decisiones",
+      "Tramas a destino MAC desconocido en la VLAN",
+    ],
+    [
+      "Copias por inundación",
+      details.floodCopies,
+      "copias",
+      "Copias egresadas hacia pares de la VLAN",
+    ],
+    [
+      "Tramas filtradas",
+      details.filteredFrames,
+      "tramas",
+      "Descartadas por coincidir puerto de entrada y salida",
+    ],
+    [
+      "Descartes por VLAN",
+      details.vlanDrops,
+      "tramas",
+      "Aislamiento lógico entre dominios VLAN distintos",
+    ],
+    [
+      "Descartes por fallos",
+      data.metrics.faultDrops,
+      "tramas",
+      "Descartes acumulados por reglas o fallos de red",
+    ],
+    [
+      "ACK perdidos (drop_ack)",
+      details.ackDrops,
+      "ACK",
+      "Confirmaciones ACK descartadas por inyección",
+    ],
+    [
+      "Copias corruptas",
+      details.corruptedCopies,
+      "copias",
+      "Tramas alteradas para demostrar fallo CRC32",
+    ],
+    [
+      "Pérdida de tramas",
+      details.packetLossDrops,
+      "tramas",
+      "Descartes probabilísticos por condición de pérdida",
+    ],
+    [
+      "Cola del planificador",
+      data.metrics.schedulerQueueDepth,
+      "tramas",
+      "Entregas programadas pendientes por latencia/jitter",
+    ],
+    [
+      "Entregas activas",
+      details.schedulerActive,
+      "tramas",
+      "Tareas de entrega activas actualmente",
+    ],
+    [
+      "Capacidad del planificador",
+      details.schedulerCapacity,
+      "máx.",
+      "Límite configurado de entregas en cola",
+    ],
+    [
+      "Desbordamientos",
+      details.schedulerOverflow,
+      "rechazos",
+      "Tramas rechazadas por cola llena",
+    ],
   ];
   return (
     <>
       <PageHeading
-        title="Server Metrics"
-        description="Real cumulative counters and bounded local rate samples derived from successive snapshots."
+        title="Métricas de rendimiento y laboratorio"
+        description="Contadores reales acumulados del Servidor, telemetría distribuida reportada por agentes y guía interpretativa."
       />
+
+      <div className="edu-grid">
+        <div className="edu-card">
+          <h3>RTT (ms) y Duración</h3>
+          <p>
+            <strong>RTT</strong> mide el tiempo de ida y vuelta desde el envío de{" "}
+            <code>DATA</code> hasta recibir su <code>ACK</code> válido (no mezcla
+            relojes entre nodos).
+          </p>
+        </div>
+        <div className="edu-card">
+          <h3>Goodput vs Tasa NFP (B/s)</h3>
+          <p>
+            <strong>Goodput</strong> cuenta solo bytes útiles confirmados de la
+            aplicación; <strong>Tasa NFP</strong> incluye cabecera (24 B), CRC32
+            (4 B) y retransmisiones.
+          </p>
+        </div>
+        <div className="edu-card">
+          <h3>Retransmisiones y Duplicados</h3>
+          <p>
+            Las <strong>retransmisiones</strong> reflejan reintentos ARQ tras
+            timeout o corrupción; los <strong>duplicados</strong> ocurren si se
+            pierde un ACK y el receptor recibe de nuevo la misma secuencia.
+          </p>
+        </div>
+        <div className="edu-card">
+          <h3>Errores CRC, Descartes y Reenvíos</h3>
+          <p>
+            Los <strong>errores CRC</strong> detectan alteración de bits en
+            tránsito; los <strong>descartes</strong> muestran bloqueo VLAN o
+            pérdida inducida; <strong>FORWARD</strong> indica tabla MAC aprendida.
+          </p>
+        </div>
+      </div>
+
       <div className="metric-grid">
-        {values.map(([label, value, note]) => (
+        {values.map(([label, value, unit, note]) => (
           <div className="metric" key={label}>
             <div className="metric-label">{label}</div>
             <div className="metric-value">
               {value === null ? (
                 <span className="text-sm text-muted-foreground">
-                  Unavailable
+                  No disponible
                 </span>
               ) : (
-                value.toLocaleString("en-US", { maximumFractionDigits: 2 })
+                <>
+                  {value.toLocaleString("es-EC", { maximumFractionDigits: 2 })}
+                  <span className="metric-unit">{unit}</span>
+                </>
               )}
             </div>
             <div className="metric-note text-muted-foreground">{note}</div>
           </div>
         ))}
       </div>
+
       <Section
-        title="Locally sampled frame rate"
+        title="Tasa NFP muestreada localmente (tramas/s)"
         icon={<Activity />}
         action={
           <span className="section-note">
-            Last {data.metrics.history.length} polls · not persisted
+            Últimos {data.metrics.history.length} sondeos · en memoria de sesión
           </span>
         }
       >
         <NetworkChart metric="fps" />
         <div className="legend">
-          Rate is calculated from counter deltas and elapsed browser time. Null
-          samples remain gaps.
+          La tasa (tramas/s) se calcula únicamente por diferencias entre sondeos
+          consecutivos del navegador. Valores sin datos aparecen como huecos.
         </div>
       </Section>
-      <Section title="Distributed Agent telemetry" icon={<Activity />}>
+
+      <Section title="Telemetría distribuida por Agente" icon={<Activity />}>
         <div className="table-scroll">
           <table className="data-table" data-testid="distributed-telemetry">
             <thead>
               <tr>
-                <th>Agent</th>
-                <th>Freshness</th>
-                <th>Session / process</th>
-                <th>Report</th>
-                <th>RTT</th>
-                <th>Retries / CRC</th>
-                <th>Delivery</th>
+                <th>Agente</th>
+                <th>Frescura</th>
+                <th>Sesión / Proceso</th>
+                <th>Reporte</th>
+                <th>RTT (ms)</th>
+                <th>Reintentos / CRC</th>
+                <th>Entregas / Duplicados</th>
               </tr>
             </thead>
             <tbody>
@@ -242,30 +411,30 @@ export function ServerMetrics() {
                           : "text-warning"
                       }
                     >
-                      {item.status}
+                      {translateTelemetryStatus(item.status)} ({item.status})
                     </span>
                     <small className="block">
-                      {item.receivedAt ?? "Never reported"}
+                      {item.receivedAt ?? "Nunca reportado"}
                       {item.ageSeconds === null
                         ? ""
-                        : ` · ${item.ageSeconds.toFixed(1)}s ago`}
+                        : ` · hace ${item.ageSeconds.toFixed(1)} s`}
                     </small>
                   </td>
                   <td className="mono">
                     {item.sessionId}
                     <small className="block">
-                      {item.processInstanceId ?? "Unavailable"}
+                      {item.processInstanceId ?? "No disponible"}
                     </small>
                   </td>
                   <td>
                     {item.reportSequence ?? "—"}
                     <small className="block">
-                      {item.measurementTimestamp ?? "Unavailable"}
+                      {item.measurementTimestamp ?? "No disponible"}
                     </small>
                   </td>
                   <td>
                     {item.metrics?.["average_rtt_ms"] == null
-                      ? "Unavailable"
+                      ? "No disponible"
                       : `${Number(item.metrics["average_rtt_ms"]).toFixed(2)} ms`}
                   </td>
                   <td>
@@ -273,8 +442,9 @@ export function ServerMetrics() {
                     {item.metrics?.["crc_errors"] ?? "—"}
                   </td>
                   <td>
-                    {item.metrics?.["delivered_transmissions"] ?? "—"} delivered
-                    · {item.metrics?.["failed_transmissions"] ?? "—"} failed
+                    {item.metrics?.["delivered_transmissions"] ?? "—"} ent. ·{" "}
+                    {item.metrics?.["failed_transmissions"] ?? "—"} fall. ·{" "}
+                    {item.metrics?.["duplicate_frames"] ?? "—"} dup.
                   </td>
                 </tr>
               ))}
@@ -282,55 +452,69 @@ export function ServerMetrics() {
           </table>
         </div>
         {!data.distributedTelemetry.length && (
-          <Empty>No Agent has reported telemetry.</Empty>
+          <Empty>Ningún agente ha reportado telemetría todavía.</Empty>
         )}
       </Section>
+
       <div className="overview-grid">
-        <Section title="Server observed" icon={<Activity />}>
+        <Section title="Observado directamente por Server" icon={<Activity />}>
           <dl className="detail-list p-5">
             <div>
-              <dt>Frames received</dt>
-              <dd>{data.metrics.frames}</dd>
+              <dt>Tramas recibidas</dt>
+              <dd>{data.metrics.frames} tramas</dd>
             </div>
             <div>
-              <dt>CRC errors observed by Server</dt>
-              <dd>{data.serverMetricDetails.rejectedFrames}</dd>
+              <dt>Errores CRC observados por Server</dt>
+              <dd>{data.serverMetricDetails.rejectedFrames} tramas</dd>
+            </div>
+            <div>
+              <dt>Tramas reenviadas (FORWARD)</dt>
+              <dd>{data.metrics.forwarded} copias</dd>
+            </div>
+            <div>
+              <dt>Descartes por aislamiento VLAN</dt>
+              <dd>{data.serverMetricDetails.vlanDrops} tramas</dd>
             </div>
           </dl>
         </Section>
-        <Section title="Agent reported aggregate" icon={<Activity />}>
+        <Section title="Agregado reportado por Agents" icon={<Activity />}>
           <dl className="detail-list p-5">
             <div>
-              <dt>Original transmissions</dt>
+              <dt>Transmisiones originales</dt>
               <dd>
                 {data.agentReportedMetrics["original_transmissions"] ??
-                  "Unavailable"}
+                  "No disponible"}
               </dd>
             </div>
             <div>
-              <dt>Retransmissions</dt>
+              <dt>Retransmisiones (ARQ)</dt>
               <dd>
-                {data.agentReportedMetrics["retransmissions"] ?? "Unavailable"}
+                {data.agentReportedMetrics["retransmissions"] ??
+                  "No disponible"}
               </dd>
             </div>
             <div>
-              <dt>CRC errors</dt>
+              <dt>Errores CRC reportados</dt>
               <dd>
-                {data.agentReportedMetrics["crc_errors"] ?? "Unavailable"}
+                {data.agentReportedMetrics["crc_errors"] ?? "No disponible"}
               </dd>
             </div>
             <div>
-              <dt>Weighted RTT</dt>
+              <dt>RTT promedio ponderado</dt>
               <dd>
                 {data.agentReportedMetrics["average_rtt_ms"] == null
-                  ? "Unavailable"
+                  ? "No disponible"
                   : `${Number(data.agentReportedMetrics["average_rtt_ms"]).toFixed(2)} ms`}
               </dd>
             </div>
           </dl>
         </Section>
       </div>
-      <PersistenceHealth value={data.serverPersistence} scope="Server" />
+      <PersistenceHealth
+        value={data.serverPersistence}
+        scope="Servidor"
+        testScope="server"
+      />
     </>
   );
 }
@@ -340,25 +524,28 @@ export function ServerTransfers() {
   return (
     <>
       <PageHeading
-        title="Transfer History"
-        description="Outgoing and incoming summaries reported independently by Agents."
+        title="Historial de transferencias"
+        description="Resúmenes de transferencias salientes y entrantes reportados de forma independiente por cada agente."
       />
       <Notice>
-        The Server stores metadata only. Downloads remain available exclusively
-        from the receiving Agent.
+        El Servidor almacena únicamente metadatos de telemetría. El contenido de
+        archivos permanece solo en el agente emisor/receptor.
       </Notice>
-      <Section title="Agent-reported transfers" icon={<Activity />}>
+      <Section
+        title="Transferencias reportadas por agentes"
+        icon={<Activity />}
+      >
         <div className="table-scroll">
           <table className="data-table" data-testid="server-transfer-history">
             <thead>
               <tr>
                 <th>UUID</th>
-                <th>Reporter / direction</th>
-                <th>Source → destination</th>
-                <th>Status</th>
-                <th>Progress</th>
-                <th>Performance</th>
-                <th>Integrity</th>
+                <th>Emisor reporte / Dirección</th>
+                <th>Origen → Destino</th>
+                <th>Estado</th>
+                <th>Progreso</th>
+                <th>Rendimiento</th>
+                <th>Integridad</th>
               </tr>
             </thead>
             <tbody>
@@ -368,7 +555,8 @@ export function ServerTransfers() {
                 >
                   <td className="mono">{item.id}</td>
                   <td>
-                    {item.reportingNodeId} · {item.direction}
+                    {item.reportingNodeId} ·{" "}
+                    {translateDirection(item.direction)}
                     <small className="block mono">
                       {item.reportingSessionId}
                     </small>
@@ -378,19 +566,32 @@ export function ServerTransfers() {
                     <small className="block">VLAN {item.vlan}</small>
                   </td>
                   <td>
-                    {item.status}
-                    <small className="block">{item.telemetryStatus}</small>
+                    <Badge
+                      tone={
+                        item.status === "COMPLETED"
+                          ? "success"
+                          : item.status === "FAILED"
+                            ? "error"
+                            : "cyan"
+                      }
+                    >
+                      {translateTransferStatus(item.status)} ({item.status})
+                    </Badge>
+                    <small className="block">
+                      {translateTelemetryStatus(item.telemetryStatus)} (
+                      {item.telemetryStatus})
+                    </small>
                   </td>
                   <td>
-                    {item.confirmedBytes.toLocaleString()} /{" "}
-                    {item.totalBytes.toLocaleString()} B
+                    {item.confirmedBytes.toLocaleString("es-EC")} /{" "}
+                    {item.totalBytes.toLocaleString("es-EC")} B
                     <small className="block">
-                      {item.completedChunks} / {item.totalChunks} chunks
+                      {item.completedChunks} / {item.totalChunks} fragmentos
                     </small>
                   </td>
                   <td>
                     {item.durationMs === null
-                      ? "Unavailable"
+                      ? "No disponible"
                       : `${item.durationMs.toFixed(1)} ms`}
                     <small className="block">
                       Goodput{" "}
@@ -401,15 +602,15 @@ export function ServerTransfers() {
                       {item.nfpRate === null
                         ? "—"
                         : `${item.nfpRate.toFixed(1)} B/s`}{" "}
-                      · {item.retransmissions ?? "—"} retries
+                      · {item.retransmissions ?? "—"} reintentos
                     </small>
                   </td>
                   <td>
                     {item.integrityVerified === null
-                      ? "Unavailable"
+                      ? "No disponible"
                       : item.integrityVerified
-                        ? "Verified"
-                        : "Failed"}
+                        ? "Verificada"
+                        : "Fallida"}
                   </td>
                 </tr>
               ))}
@@ -417,7 +618,7 @@ export function ServerTransfers() {
           </table>
         </div>
         {!data.distributedTransfers.length && (
-          <Empty>No transfer summaries have been reported.</Empty>
+          <Empty>No se han reportado resúmenes de transferencias.</Empty>
         )}
       </Section>
     </>

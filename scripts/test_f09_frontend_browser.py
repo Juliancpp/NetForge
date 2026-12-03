@@ -76,6 +76,24 @@ class Browser:
                 await asyncio.sleep(0.2)
         return text
 
+    async def wait_testid_state(
+        self, test_id: str, attribute: str, expected: str, timeout: float = 10
+    ):
+        selector = json.dumps(f'[data-testid="{test_id}"]')
+        expression = (
+            f"document.querySelector({selector})"
+            f"?.getAttribute({json.dumps(attribute)}) === {json.dumps(expected)}"
+        )
+        async with asyncio.timeout(timeout):
+            while True:
+                result = await self.call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True},
+                )
+                if result.get("result", {}).get("value") is True:
+                    return
+                await asyncio.sleep(0.2)
+
     async def screenshot(self, name: str):
         result = await self.call(
             "Page.captureScreenshot", {"format": "png", "captureBeyondViewport": True}
@@ -89,20 +107,26 @@ async def main():
     page = next(target for target in targets if target["type"] == "page")
     async with Browser(page["webSocketDebuggerUrl"]) as browser:
         await browser.navigate("/server")
-        await browser.wait_text("2 registered agents")
+        await browser.wait_testid_state(
+            "connected-agent-count", "data-agent-count", "2"
+        )
         text = await browser.text()
         assert (
-            "f09-agent-a" in text and "f09-agent-b" in text and "DEMO MODE" not in text
+            "f09-agent-a" in text and "f09-agent-b" in text and "MODO DEMO" not in text
         )
         await browser.screenshot("f09-a-server-two-agents.png")
         await asyncio.to_thread(
             http_json, "http://127.0.0.1:8002/api/v1/disconnect", "POST", {}
         )
-        await browser.wait_text("1 registered agents")
+        await browser.wait_testid_state(
+            "connected-agent-count", "data-agent-count", "1"
+        )
         await asyncio.to_thread(
             http_json, "http://127.0.0.1:8002/api/v1/connect", "POST", {}
         )
-        await browser.wait_text("2 registered agents")
+        await browser.wait_testid_state(
+            "connected-agent-count", "data-agent-count", "2"
+        )
         print("PASS test_server_overview_reflects_connected_agents")
 
         nodes = await asyncio.to_thread(http_json, "http://127.0.0.1:8000/nodes")
@@ -118,15 +142,17 @@ async def main():
             {"destination_mac": destination, "content": "F09-A browser transmission"},
         )
         await browser.navigate("/agent")
-        await browser.wait_text("NFP connected")
+        await browser.wait_testid_state(
+            "agent-connection-state", "data-nfp-state", "connected"
+        )
         async with asyncio.timeout(10):
             while True:
                 text = await browser.text()
-                rtt = text.split("RTT average", 1)[1].split("Transmissions", 1)[0]
-                if "Transmissions\n1" in text and "Unavailable" not in rtt:
+                rtt = text.split("RTT promedio", 1)[1].split("Transmisiones", 1)[0]
+                if "Transmisiones\n1" in text and "No disponible" not in rtt:
                     break
                 await asyncio.sleep(0.2)
-        assert "f09-agent-a" in text and "RTT average" in text
+        assert "f09-agent-a" in text and "RTT promedio" in text
         await browser.screenshot("f09-a-agent-transmission.png")
         print("PASS test_agent_overview_reflects_connection_and_metrics")
 
@@ -134,17 +160,23 @@ async def main():
         os.kill(server_pid, signal.SIGSTOP)
         try:
             await browser.navigate("/server")
-            await browser.wait_text("Server API error", timeout=12)
+            await browser.wait_testid_state(
+                "server-api-state", "data-api-state", "error", timeout=12
+            )
             unavailable = await browser.text()
             assert (
-                "No synthetic network data is shown" in unavailable
+                "No se muestran datos ficticios de red" in unavailable
                 and "NODE-A" not in unavailable
             )
             await browser.screenshot("f09-a-server-unavailable.png")
         finally:
             os.kill(server_pid, signal.SIGCONT)
-        await browser.wait_text("Server API connected", timeout=12)
-        await browser.wait_text("2 registered agents", timeout=12)
+        await browser.wait_testid_state(
+            "server-api-state", "data-api-state", "connected", timeout=12
+        )
+        await browser.wait_testid_state(
+            "connected-agent-count", "data-agent-count", "2", timeout=12
+        )
         await browser.screenshot("f09-a-server-recovered.png")
         print("PASS test_frontend_handles_backend_unavailability_and_recovery")
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hmac
 from uuid import uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from netforge.protocol import Control, FrameType, encode_control
@@ -56,6 +56,26 @@ def require_local_admin(request: Request, token: str | None) -> None:
     expected = request.app.state.netforge.config.admin_token
     if expected is None or token is None or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=403, detail="local administrator token required")
+
+
+@router.get("/admin/session")
+async def admin_session(
+    request: Request,
+    response: Response,
+    x_netforge_admin_token: str | None = Header(default=None),
+) -> dict[str, bool]:
+    """Validate an administrator credential without changing server state."""
+    cache_headers = {
+        "Cache-Control": "no-store, max-age=0",
+        "Pragma": "no-cache",
+    }
+    response.headers.update(cache_headers)
+    try:
+        require_local_admin(request, x_netforge_admin_token)
+    except HTTPException as exc:
+        exc.headers = cache_headers
+        raise
+    return {"authenticated": True}
 
 
 @router.get("/mac-table")

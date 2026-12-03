@@ -1,15 +1,17 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Boxes, Network, Radio } from "lucide-react";
+import { ArrowRight, Boxes, Network, Radio, School } from "lucide-react";
 import { DemoBadge } from "@/components/shared/ui";
+import { translateConnectionState } from "@/lib/i18n/es";
 import { useNetwork } from "@/services/network";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "NetForge | Distributed Network Laboratory" },
+      { title: "NetForge | Laboratorio Distribuido de Redes" },
       {
         name: "description",
-        content: "NetForge distributed computer-network laboratory workspace.",
+        content:
+          "Laboratorio educativo NetForge para demostrar tramas NFP, switching MAC, VLAN, CRC32 y ARQ en clase.",
       },
     ],
   }),
@@ -27,7 +29,9 @@ function Index() {
           </span>
           <div>
             <div className="brand-name">NetForge</div>
-            <div className="brand-caption">Distributed network laboratory</div>
+            <div className="brand-caption">
+              Laboratorio distribuido de redes
+            </div>
           </div>
         </div>
         <DemoBadge />
@@ -35,54 +39,91 @@ function Index() {
       <section className="launcher-main" aria-labelledby="netforge-title">
         <div className="launcher-kicker">
           <span className="dot" />
-          CMP 4005 · USFQ
+          CMP 4005 · USFQ · Edición Educativa
         </div>
-        <h1 id="netforge-title">Distributed network laboratory workspace</h1>
+        <h1 id="netforge-title">
+          Laboratorio interactivo de redes y protocolo NFP
+        </h1>
         <p className="launcher-subtitle">
-          Inspect the live Server and local Agent APIs through the existing
-          network laboratory workspace.
+          Únete al aula desde tu navegador con WebSocket, abre el panel del
+          Servidor NFP o conecta una estación con el servicio local en Python.
         </p>
         <div className="workspace-options">
-          <Link className="workspace-option" to="/server">
+          <Link className="workspace-option" to="/join">
             <div className="workspace-option-top">
-              <span className="status-chip text-success">
+              <span className="status-chip text-primary">
                 <span className="dot" />
-                SERVER {data.connectivity.serverApi.toUpperCase()}
+                BROWSER AGENT · SIN PYTHON
+              </span>
+              <School />
+            </div>
+            <h2>Unirse al aula</h2>
+            <p>
+              Participa directamente desde tu navegador web mediante WebSocket y
+              un Browser Agent NFP real. No requiere instalar Python localmente.
+            </p>
+            <div className="workspace-option-action">
+              Unirse al aula <ArrowRight size={16} />
+            </div>
+          </Link>
+          <Link
+            className="workspace-option"
+            to="/server/$section"
+            params={{ section: "classroom" }}
+          >
+            <div className="workspace-option-top">
+              <span
+                className={`status-chip ${
+                  data.connectivity.serverApi === "connected"
+                    ? "text-success"
+                    : "text-warning"
+                }`}
+              >
+                <span className="dot" />
+                SERVIDOR{" "}
+                {translateConnectionState(
+                  data.connectivity.serverApi,
+                ).toUpperCase()}
               </span>
               <Boxes />
             </div>
-            <h2>Server Dashboard</h2>
+            <h2>Panel del Servidor</h2>
             <p>
-              Inspect registered Agents, VLAN membership, switching metrics, and
-              Server events.
+              Gestiona el acceso al aula con código QR, observa el switch lógico
+              NFP, la tabla MAC, las VLAN, el flujo de tramas y la telemetría.
             </p>
             <div className="workspace-option-action">
-              Open dashboard <ArrowRight size={16} />
+              Abrir panel del Servidor <ArrowRight size={16} />
             </div>
           </Link>
           <Link className="workspace-option" to="/agent">
             <div className="workspace-option-top">
               <span className="status-chip text-muted-foreground">
                 <span className="dot" />
-                AGENT {data.connectivity.agentApi.toUpperCase()}
+                PYTHON LOCAL · AGENTE{" "}
+                {translateConnectionState(
+                  data.connectivity.agentApi,
+                ).toUpperCase()}
               </span>
               <Radio />
             </div>
-            <h2>Agent Workspace</h2>
+            <h2>Native Agent (servicio Python local)</h2>
             <p>
-              Inspect local identity, NFP connection, delivery metrics,
-              transfers, and Agent events.
+              Requiere un servicio Python Native Agent ejecutándose en este
+              equipo. Inspecciona la identidad local, la conexión NFP, tramas en
+              hexadecimal y transferencias de archivos.
             </p>
             <div className="workspace-option-action">
-              Open workspace <ArrowRight size={16} />
+              Abrir espacio Native <ArrowRight size={16} />
             </div>
           </Link>
         </div>
       </section>
       <footer className="launcher-footer">
-        <span>F09-A · API integration</span>
+        <span>NetForge · Laboratorio Educativo NFP, Switching, VLAN y ARQ</span>
         <span>
-          Real mode reports backend failures without fixture fallback.
+          En modo real se reportan fallos del backend sin sustituirlos con
+          datos ficticios.
         </span>
       </footer>
     </main>

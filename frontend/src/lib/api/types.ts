@@ -4,6 +4,10 @@ const nullableString = z.string().nullable();
 const nullableNumber = z.number().nullable();
 const details = z.record(z.string(), z.unknown());
 
+export const AdminSessionResponseSchema = z.object({
+  authenticated: z.literal(true),
+});
+
 export const PersistenceHealthSchema = z.object({
   enabled: z.boolean(),
   available: z.boolean(),
@@ -24,6 +28,28 @@ export const NodeSchema = z.object({
   status: z.enum(["connected", "online", "offline"]),
   connected_monotonic: z.number(),
   last_heartbeat_monotonic: z.number(),
+  client_type: z.enum(["browser", "native", "unknown"]).optional(),
+});
+
+export const ClassroomInfoSchema = z.object({
+  enabled: z.boolean(),
+  name: z.string(),
+  admission_required: z.boolean(),
+  max_sessions: z.number().int().positive(),
+  ticket_ttl_seconds: z.number().positive(),
+  online_participants: z.number().int().nonnegative(),
+  clients: z.object({
+    browser: z.number().int().nonnegative(),
+    native: z.number().int().nonnegative(),
+    unknown: z.number().int().nonnegative(),
+  }),
+});
+
+export const ClassroomAdmissionSchema = z.object({
+  ticket: z.string().min(32),
+  expires_in_seconds: z.number().positive(),
+  node_id: z.string(),
+  virtual_mac: z.string(),
 });
 
 export const ServerEventSchema = z.object({

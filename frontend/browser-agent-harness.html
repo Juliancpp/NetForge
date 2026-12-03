@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NetForge Browser Agent Harness</title>
+    <style>
+      :root {
+        color: #e5eefb;
+        background: #07101f;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 20px;
+      }
+      p {
+        color: #9fb0c8;
+        max-width: 72rem;
+      }
+      pre {
+        min-height: 20rem;
+        overflow: auto;
+        border: 1px solid #26354d;
+        border-radius: 8px;
+        background: #0b1729;
+        padding: 16px;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>NetForge Browser Agent integration harness</h1>
+    <p>
+      This page exposes <code>window.netforgeBrowserHarness</code> for the real
+      Chrome acceptance runner. It is intentionally not the Classroom Join UI.
+    </p>
+    <pre id="browser-agent-state" aria-live="polite">Harness loading…</pre>
+    <script>
+      window.netforgeHarnessStartupErrors = [];
+      window.addEventListener("error", (event) => {
+        const message = String(event.message || "module startup error");
+        window.netforgeHarnessStartupErrors.push(message.slice(0, 500));
+        document.querySelector("#browser-agent-state").textContent = message;
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        const message = String(event.reason || "unhandled module rejection");
+        window.netforgeHarnessStartupErrors.push(message.slice(0, 500));
+        document.querySelector("#browser-agent-state").textContent = message;
+      });
+    </script>
+    <script type="module" src="/src/browser-agent-harness.ts"></script>
+  </body>
+</html>

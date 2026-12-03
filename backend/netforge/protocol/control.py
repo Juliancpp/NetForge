@@ -37,6 +37,19 @@ class Hello(ControlBase):
     type: Literal["HELLO"] = "HELLO"
     node_id: NodeId
     virtual_mac: str
+    client_type: Annotated[
+        Literal["native", "browser", "unknown"] | None,
+        Field(default=None, exclude_if=lambda value: value is None),
+    ]
+    admission_ticket: Annotated[
+        str | None,
+        Field(
+            default=None,
+            min_length=32,
+            max_length=256,
+            exclude_if=lambda value: value is None,
+        ),
+    ]
 
     @field_validator("virtual_mac")
     @classmethod

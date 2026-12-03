@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.admin import router as admin_router
+from .api.classroom import router as classroom_router
 from .api.health import router as health_router
 from .api.history import router as history_router
 from .api.metrics import router as metrics_router
@@ -42,6 +43,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         allow_headers=["content-type", "x-netforge-admin-token"],
     )
     app.include_router(health_router)
+    app.include_router(classroom_router)
     app.include_router(history_router)
     app.include_router(metrics_router)
     app.include_router(admin_router)

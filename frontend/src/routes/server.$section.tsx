@@ -17,6 +17,8 @@ import {
   ServerTransfers,
 } from "@/features/server-dashboard/observability";
 import { HistoricalDashboard } from "@/features/server-dashboard/history";
+import { ClassroomDashboard } from "@/features/server-dashboard/classroom";
+import { CommunicationFlowScreen } from "@/features/server-dashboard/flow-sequence";
 
 export const Route = createFileRoute("/server/$section")({
   component: ServerSection,
@@ -25,8 +27,12 @@ export const Route = createFileRoute("/server/$section")({
 function ServerSection() {
   const { section } = Route.useParams();
   switch (section) {
+    case "classroom":
+      return <ClassroomDashboard />;
     case "topology":
       return <ServerTopology />;
+    case "flow":
+      return <CommunicationFlowScreen />;
     case "agents":
       return <ServerAgents />;
     case "mac-table":

@@ -30,10 +30,10 @@ export function DemoBadge() {
   return service.isMock ? (
     <span className="demo-badge">
       <span className="dot" />
-      DEMO MODE
+      MODO DEMO
     </span>
   ) : (
-    <Badge tone="success">REAL API</Badge>
+    <Badge tone="success">API REAL</Badge>
   );
 }
 export function Section({
@@ -84,7 +84,7 @@ export function PageHeading({
 export function SearchBox({
   value,
   onChange,
-  placeholder = "Search…",
+  placeholder = "Buscar…",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -170,7 +170,7 @@ export function Drawer({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close details"
+            aria-label="Cerrar detalles"
             onClick={onClose}
           >
             <X />
@@ -191,7 +191,7 @@ export function Details({
       {Object.entries(items).map(([key, value]) => (
         <div key={key}>
           <dt>{key}</dt>
-          <dd>{value ?? "Unavailable"}</dd>
+          <dd>{value ?? "No disponible"}</dd>
         </div>
       ))}
     </dl>
@@ -207,7 +207,7 @@ export function Progress({ value }: { value: number }) {
   return (
     <div className="flex items-center gap-3">
       <progress
-        aria-label="Transfer progress"
+        aria-label="Progreso de transferencia"
         className="progress-track"
         max={100}
         value={value}
@@ -217,5 +217,5 @@ export function Progress({ value }: { value: number }) {
   );
 }
 export function valueWithUnit(value: number | null, unit: string) {
-  return value === null ? "Unavailable" : `${value.toFixed(1)} ${unit}`;
+  return value === null ? "No disponible" : `${value.toFixed(1)} ${unit}`;
 }

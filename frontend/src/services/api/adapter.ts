@@ -125,10 +125,10 @@ function initialSnapshot(config: ApiConfig): NetworkSnapshot {
       maxRetries: 3,
       macAging: 300,
     },
-    session: "Unavailable",
-    version: "Unavailable",
-    uptime: "Unavailable",
-    updatedAt: "Never",
+    session: "No disponible",
+    version: "No disponible",
+    uptime: "No disponible",
+    updatedAt: "Nunca",
   };
 }
 
@@ -176,15 +176,16 @@ function mapNode(node: ServerSnapshotDto["nodes"][number]): Agent {
   return {
     id: node.node_id,
     hostname: node.node_id,
-    ip: node.remote_ip ?? "Unavailable",
+    ip: node.remote_ip ?? "No disponible",
     mac: node.virtual_mac,
     vlan: node.vlan_id,
     status: node.status === "offline" ? "offline" : "online",
     heartbeat: `t+${node.last_heartbeat_monotonic.toFixed(3)}s`,
-    duration: `since t+${node.connected_monotonic.toFixed(3)}s`,
+    duration: `desde t+${node.connected_monotonic.toFixed(3)}s`,
     sessionId: node.session_id,
     connectedMonotonic: node.connected_monotonic,
     lastHeartbeatMonotonic: node.last_heartbeat_monotonic,
+    clientType: node.client_type ?? "unknown",
   };
 }
 
@@ -409,15 +410,15 @@ function mapTransfer(
     name: transfer.filename,
     source: transfer.source_node ?? transfer.source_mac,
     destination: transfer.destination_node ?? transfer.destination_mac,
-    size: `${transfer.total_bytes.toLocaleString("en-US")} B`,
+    size: `${transfer.total_bytes.toLocaleString("es-EC")} B`,
     progress: transfer.progress_percentage,
     duration:
       transfer.duration_ms === null
-        ? "Unavailable"
+        ? "No disponible"
         : `${transfer.duration_ms.toFixed(1)} ms`,
     throughput:
       transfer.goodput_bytes_per_second === null
-        ? "Unavailable"
+        ? "No disponible"
         : `${transfer.goodput_bytes_per_second.toFixed(1)} B/s`,
     frames: transfer.completed_chunks,
     chunks: transfer.total_chunks,
@@ -533,7 +534,7 @@ export function adaptAgentOverview(
       ).length,
       lastError: snapshot.last_error,
     },
-    session: snapshot.session_id ?? "Unavailable",
+    session: snapshot.session_id ?? "No disponible",
     transfers: transfers.map(mapTransfer),
     agentPeers: nodes
       .filter((node) => node.node_id !== snapshot.identity.node_id)
@@ -674,7 +675,7 @@ export function createApiService(config: ApiConfig): NetworkService {
             ...snapshot.connectivity,
             serverApi: "error",
             serverError:
-              error instanceof Error ? error.message : "Server unavailable.",
+              error instanceof Error ? error.message : "Servidor no disponible.",
           },
         };
       })
@@ -708,7 +709,7 @@ export function createApiService(config: ApiConfig): NetworkService {
             ...snapshot.connectivity,
             agentApi: "error",
             agentError:
-              error instanceof Error ? error.message : "Agent unavailable.",
+              error instanceof Error ? error.message : "Agente no disponible.",
           },
         };
       })
@@ -808,7 +809,7 @@ export function createApiService(config: ApiConfig): NetworkService {
     async dispatch(_command: NetworkCommand) {
       return {
         success: false,
-        message: "This control is reserved for F09-B or F09-C.",
+        message: "Este control corresponde a los módulos de administración o agente.",
       };
     },
   };

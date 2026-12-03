@@ -3,10 +3,11 @@ import { createMockService } from "./mock/adapter";
 import { createApiService } from "./api/adapter";
 import { getApiConfig } from "@/lib/api/config";
 import type { NetworkCommand } from "@/types/network";
+export const apiConfig = getApiConfig();
 export const service =
   import.meta.env["VITE_USE_MOCK_DATA"] === "true"
     ? createMockService()
-    : createApiService(getApiConfig());
+    : createApiService(apiConfig);
 export function useNetwork() {
   return useSyncExternalStore(
     service.subscribe,

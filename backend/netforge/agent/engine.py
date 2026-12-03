@@ -87,6 +87,7 @@ class AgentEngine:
         self.metrics = AgentMetrics()
         self._websocket: ClientConnection | None = None
         self._desired_connection = False
+        self._admission_ticket: str | None = config.admission_ticket
         self._connection_lock = asyncio.Lock()
         self._send_lock = asyncio.Lock()
         self._transport_send_lock = asyncio.Lock()
@@ -153,8 +154,11 @@ class AgentEngine:
                 protocol_version=1,
                 node_id=self.identity.node_id,
                 virtual_mac=self.identity.virtual_mac,
+                client_type="native",
+                admission_ticket=self._admission_ticket,
             )
             await websocket.send(encode_control(hello))
+            self._admission_ticket = None
             response = await asyncio.wait_for(
                 websocket.recv(), timeout=self.config.registration_timeout_s
             )

@@ -5,68 +5,86 @@ import type { PersistenceHealthView } from "@/types/network";
 export function PersistenceHealth({
   value,
   scope,
+  testScope,
 }: {
   value: PersistenceHealthView | null;
   scope: string;
+  testScope?: "server" | "agent";
 }) {
-  const state = !value
-    ? "Unknown"
+  const health = !value
+    ? "Desconocido"
     : !value.enabled
-      ? "Disabled"
+      ? "Deshabilitada"
       : !value.available
-        ? "Unavailable"
+        ? "No disponible"
         : value.writeErrors || value.recordsDropped
-          ? "Degraded"
-          : "Healthy";
-  const warning = state === "Degraded" || state === "Unavailable";
+          ? "Degradada"
+          : "Saludable";
+  const warning = health === "Degradada" || health === "No disponible";
+  const dataTestScope =
+    testScope ?? (scope.toLowerCase().includes("serv") ? "server" : "agent");
   return (
-    <Section title={`${scope} persistence`} icon={<Database />}>
+    <Section title={`Persistencia SQLite · ${scope}`} icon={<Database />}>
       <div
         className="p-5"
-        data-testid={`${scope.toLowerCase()}-persistence-health`}
+        data-testid={`${dataTestScope}-persistence-health`}
       >
-        <Badge
-          tone={state === "Healthy" ? "success" : warning ? "warning" : "muted"}
-        >
-          {state}
-        </Badge>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Badge
+            tone={
+              health === "Saludable"
+                ? "success"
+                : warning
+                  ? "warning"
+                  : "muted"
+            }
+          >
+            {health}
+          </Badge>
+          <span className="text-xs text-muted-foreground">
+            Escritura histórica en disco SQLite (separada de la tabla MAC en
+            memoria)
+          </span>
+        </div>
         {value ? (
           <dl className="detail-list mt-4">
             <div>
-              <dt>Enabled / available</dt>
+              <dt>Habilitada / disponible</dt>
               <dd>
-                {String(value.enabled)} / {String(value.available)}
+                {value.enabled ? "Sí" : "No"} /{" "}
+                {value.available ? "Sí" : "No"}
               </dd>
             </div>
             <div>
-              <dt>Queue</dt>
+              <dt>Cola de escritura</dt>
               <dd>
                 {value.queueDepth} / {value.queueCapacity}
               </dd>
             </div>
             <div>
-              <dt>Written / dropped</dt>
+              <dt>Escritos / descartados</dt>
               <dd>
                 {value.recordsWritten} / {value.recordsDropped}
               </dd>
             </div>
             <div>
-              <dt>Write errors</dt>
+              <dt>Errores de escritura</dt>
               <dd>{value.writeErrors}</dd>
             </div>
             <div>
-              <dt>Last successful write</dt>
-              <dd>{value.lastSuccessfulWrite ?? "Unavailable"}</dd>
+              <dt>Última escritura exitosa</dt>
+              <dd>{value.lastSuccessfulWrite ?? "No disponible"}</dd>
             </div>
           </dl>
         ) : (
           <p className="mt-4 text-sm text-muted-foreground">
-            Persistence metrics are unavailable.
+            Las métricas de persistencia en disco no están disponibles.
           </p>
         )}
         {warning && (
           <p role="alert" className="notice mt-4">
-            Historical storage is degraded. Live data remains available.
+            El almacenamiento histórico en disco está degradado o inaccesible.
+            Los datos en vivo y la tabla MAC en memoria continúan operando.
           </p>
         )}
       </div>
