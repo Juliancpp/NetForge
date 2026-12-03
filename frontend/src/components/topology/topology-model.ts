@@ -1,4 +1,4 @@
-import type { Edge, Node } from "@xyflow/react";
+import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type {
   Agent,
   NetworkConditionView,
@@ -11,6 +11,8 @@ export type TopologyNodeKind = "ap" | "server" | "agent";
 export type TopologyData = {
   label: string;
   kind: TopologyNodeKind;
+  compact?: boolean;
+  ringIndex?: number;
   agent?: Agent;
   apName?: string;
   stats?: {
@@ -23,6 +25,102 @@ export type TopologyData = {
 };
 
 export type TopologyNode = Node<TopologyData, "network">;
+
+export interface TopologyRoutePoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type TopologyEdgeData = {
+  logical?: boolean;
+  routePoints?: readonly TopologyRoutePoint[];
+  [key: string]: unknown;
+};
+
+export const TOPOLOGY_NODE_SIZES = {
+  agent: { width: 164, height: 94 },
+  compactAgent: { width: 136, height: 76 },
+  server: { width: 196, height: 96 },
+  ap: { width: 196, height: 90 },
+} as const;
+
+const SERVER_CENTER = { x: 0, y: 0 } as const;
+const AP_CENTER = { x: 0, y: -178 } as const;
+const TOP_RESERVED_HALF_ANGLE = 0.43;
+const BOTTOM_RESERVED_HALF_ANGLE = 0.34;
+const TAU = Math.PI * 2;
+const USABLE_ANGLE = TAU - 2 * (TOP_RESERVED_HALF_ANGLE + BOTTOM_RESERVED_HALF_ANGLE);
+
+type NodeSide = "top" | "right" | "bottom" | "left";
+
+function oppositeSide(side: NodeSide): NodeSide {
+  switch (side) {
+    case "top":
+      return "bottom";
+    case "right":
+      return "left";
+    case "bottom":
+      return "top";
+    case "left":
+      return "right";
+  }
+}
+
+function sideForAngle(angle: number): NodeSide {
+  const x = Math.cos(angle);
+  const y = Math.sin(angle);
+  if (Math.abs(x) > Math.abs(y)) return x >= 0 ? "right" : "left";
+  return y >= 0 ? "bottom" : "top";
+}
+
+function positionFromCenter(
+  center: TopologyRoutePoint,
+  size: { readonly width: number; readonly height: number },
+) {
+  return {
+    x: center.x - size.width / 2,
+    y: center.y - size.height / 2,
+  };
+}
+
+function angleAt(index: number, count: number): number {
+  const rightArc = Math.PI - TOP_RESERVED_HALF_ANGLE - BOTTOM_RESERVED_HALF_ANGLE;
+  const distance = ((index + 0.5) / count) * USABLE_ANGLE;
+  if (distance < rightArc) {
+    return -Math.PI / 2 + TOP_RESERVED_HALF_ANGLE + distance;
+  }
+  return Math.PI / 2 + BOTTOM_RESERVED_HALF_ANGLE + (distance - rightArc);
+}
+
+function ringCapacity(radius: number, minimumSeparation: number): number {
+  const ratio = Math.min(1, minimumSeparation / (2 * radius));
+  const minimumAngle = 2 * Math.asin(ratio);
+  return Math.max(1, Math.floor(USABLE_ANGLE / minimumAngle));
+}
+
+function initialRadius(minimumSeparation: number, desiredCapacity: number): number {
+  const angle = USABLE_ANGLE / Math.max(1, desiredCapacity);
+  const required = minimumSeparation / (2 * Math.sin(angle / 2));
+  return Math.ceil(Math.max(300, required));
+}
+
+function routedArc(
+  laneRadius: number,
+  targetAngle: number,
+  startAngle = Math.PI / 2,
+): TopologyRoutePoint[] {
+  const delta = targetAngle - startAngle;
+  const steps = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 18)));
+  const points: TopologyRoutePoint[] = [];
+  for (let step = 0; step <= steps; step += 1) {
+    const angle = startAngle + (delta * step) / steps;
+    points.push({
+      x: SERVER_CENTER.x + Math.cos(angle) * laneRadius,
+      y: SERVER_CENTER.y + Math.sin(angle) * laneRadius,
+    });
+  }
+  return points;
+}
 
 export interface TopologyFrameActivity {
   readonly eventId: string;
@@ -161,7 +259,6 @@ export function buildTopologyGraph(params: {
   const orderedAgents = [...agents].sort(
     (a, b) => a.vlan - b.vlan || a.id.localeCompare(b.id),
   );
-  const vlanIds = [...new Set(orderedAgents.map((item) => item.vlan))];
   const onlineCount = orderedAgents.filter((a) => a.status === "online").length;
   const browserCount = orderedAgents.filter(
     (a) => a.clientType === "browser",
@@ -170,59 +267,76 @@ export function buildTopologyGraph(params: {
     (a) => a.clientType === "native",
   ).length;
 
-  // Distribución ordenada por grupo de VLAN para mantener legibilidad con múltiples participantes
-  const agentsByVlan = new Map<number, Agent[]>();
-  for (const agent of orderedAgents) {
-    const group = agentsByVlan.get(agent.vlan) ?? [];
-    group.push(agent);
-    agentsByVlan.set(agent.vlan, group);
+  const compact = orderedAgents.length > 10;
+  const agentSize = compact
+    ? TOPOLOGY_NODE_SIZES.compactAgent
+    : TOPOLOGY_NODE_SIZES.agent;
+  const minimumSeparation =
+    Math.hypot(agentSize.width, agentSize.height) + (compact ? 38 : 44);
+  const desiredFirstRing = Math.min(orderedAgents.length, compact ? 12 : 10);
+  const firstRadius = initialRadius(minimumSeparation, desiredFirstRing);
+  const radialStep = Math.ceil(minimumSeparation + (compact ? 24 : 30));
+
+  const rings: Array<{ radius: number; agents: Agent[] }> = [];
+  let offset = 0;
+  let radius = firstRadius;
+  while (offset < orderedAgents.length) {
+    const capacity = ringCapacity(radius, minimumSeparation);
+    const ringAgents = orderedAgents.slice(offset, offset + capacity);
+    rings.push({ radius, agents: ringAgents });
+    offset += ringAgents.length;
+    radius += radialStep;
   }
 
-  const columnsFor = (count: number) =>
-    count <= 3
-      ? Math.max(1, count)
-      : Math.min(8, Math.ceil(Math.sqrt(count * 1.6)));
-
-  const groupWidths = vlanIds.map((vlan) => {
-    const count = agentsByVlan.get(vlan)?.length ?? 1;
-    const cols = columnsFor(count);
-    return cols * 196;
-  });
-  const totalWidth = Math.max(
-    460,
-    groupWidths.reduce((sum, width) => sum + width, 0) +
-      Math.max(0, vlanIds.length - 1) * 60,
-  );
-  const centerX = Math.round(totalWidth / 2) - 90;
-
-  let cursorX = 20;
   const agentNodes: TopologyNode[] = [];
-  for (let vlanIndex = 0; vlanIndex < vlanIds.length; vlanIndex += 1) {
-    const vlan = vlanIds[vlanIndex]!;
-    const group = agentsByVlan.get(vlan) ?? [];
-    const cols = columnsFor(group.length);
-    for (let idx = 0; idx < group.length; idx += 1) {
-      const agent = group[idx]!;
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
+  const agentPlacement = new Map<
+    string,
+    { angle: number; radius: number; ringIndex: number; routeStartAngle: number }
+  >();
+  for (let ringIndex = 0; ringIndex < rings.length; ringIndex += 1) {
+    const ring = rings[ringIndex]!;
+    for (let idx = 0; idx < ring.agents.length; idx += 1) {
+      const agent = ring.agents[idx]!;
+      const angle = angleAt(idx, ring.agents.length);
+      const center = {
+        x: SERVER_CENTER.x + Math.cos(angle) * ring.radius,
+        y: SERVER_CENTER.y + Math.sin(angle) * ring.radius,
+      };
+      const routeOffset =
+        ring.agents.length <= 1
+          ? 0
+          : ((idx / (ring.agents.length - 1)) * 2 - 1) * 0.11;
+      agentPlacement.set(agent.id, {
+        angle,
+        radius: ring.radius,
+        ringIndex,
+        routeStartAngle: Math.PI / 2 + routeOffset,
+      });
       agentNodes.push({
         id: agent.id,
         type: "network",
-        position: {
-          x: cursorX + col * 196,
-          y: 330 + row * 128,
+        position: positionFromCenter(center, agentSize),
+        style: { width: agentSize.width, height: agentSize.height },
+        data: {
+          label: agent.id,
+          kind: "agent",
+          agent,
+          compact,
+          ringIndex,
         },
-        data: { label: agent.id, kind: "agent", agent },
       });
     }
-    cursorX += (groupWidths[vlanIndex] ?? 196) + 60;
   }
 
   const nodes: TopologyNode[] = [
     {
       id: "ap-physical",
       type: "network",
-      position: { x: centerX, y: 20 },
+      position: positionFromCenter(AP_CENTER, TOPOLOGY_NODE_SIZES.ap),
+      style: {
+        width: TOPOLOGY_NODE_SIZES.ap.width,
+        height: TOPOLOGY_NODE_SIZES.ap.height,
+      },
       data: {
         label: "AP físico declarado",
         kind: "ap",
@@ -232,7 +346,14 @@ export function buildTopologyGraph(params: {
     {
       id: "netforge-server",
       type: "network",
-      position: { x: centerX, y: 155 },
+      position: positionFromCenter(
+        SERVER_CENTER,
+        TOPOLOGY_NODE_SIZES.server,
+      ),
+      style: {
+        width: TOPOLOGY_NODE_SIZES.server.width,
+        height: TOPOLOGY_NODE_SIZES.server.height,
+      },
       data: {
         label: "Servidor NetForge",
         kind: "server",
@@ -251,6 +372,8 @@ export function buildTopologyGraph(params: {
     id: "physical-wlan-ap",
     source: "ap-physical",
     target: "netforge-server",
+    sourceHandle: "physical-bottom",
+    targetHandle: "physical-top",
     type: "smoothstep",
     animated: false,
     label: "WLAN física declarada",
@@ -264,6 +387,7 @@ export function buildTopologyGraph(params: {
   };
 
   const logicalEdges: Edge[] = orderedAgents.map((agent) => {
+    const placement = agentPlacement.get(agent.id)!;
     const paused = pausedLinks.some(
       (link) =>
         (link.source === agent.id || link.source === null) &&
@@ -282,10 +406,16 @@ export function buildTopologyGraph(params: {
     const hasRealActivity = !paused && (isSourceActive || isTargetActive);
     const isAck = activeActivity?.frameType === "ACK";
     const activityPrefix = isAck ? "ACK" : activeActivity?.frameType ?? "DATA";
-    const activityRole = isSourceActive ? "→" : "←";
+    const activityDescription = `${activityPrefix}${
+      activeActivity?.sequenceNumber !== null && activeActivity?.sequenceNumber !== undefined
+        ? ` seq ${activeActivity.sequenceNumber}`
+        : ""
+    }`;
     const activityLabel =
       hasRealActivity && activeActivity
-        ? `${activityRole} ${activityPrefix}${activeActivity.sequenceNumber !== null ? ` seq ${activeActivity.sequenceNumber}` : ""}`
+        ? isSourceActive
+          ? `${activityDescription} → Servidor`
+          : `Servidor → ${activityDescription}`
         : undefined;
 
     const palette = vlanColor(agent.vlan);
@@ -297,12 +427,40 @@ export function buildTopologyGraph(params: {
           : "var(--primary)"
         : palette.stroke;
 
+    const serverSide = sideForAngle(placement.angle);
+    const agentSide = oppositeSide(serverSide);
+    const routePoints =
+      placement.ringIndex === 0
+        ? undefined
+        : routedArc(
+            placement.radius - radialStep / 2,
+            placement.angle,
+            placement.routeStartAngle,
+          );
+    const sourceIsAgent = isSourceActive;
+
     return {
       id: `logical-${agent.id}`,
-      source: "netforge-server",
-      target: agent.id,
-      type: "smoothstep",
+      source: sourceIsAgent ? agent.id : "netforge-server",
+      target: sourceIsAgent ? "netforge-server" : agent.id,
+      sourceHandle: sourceIsAgent
+        ? `logical-${agentSide}`
+        : `logical-${routePoints ? "bottom" : serverSide}`,
+      targetHandle: sourceIsAgent
+        ? `logical-${routePoints ? "bottom" : serverSide}`
+        : `logical-${agentSide}`,
+      type: "topology",
       animated: hasRealActivity || (conditioned && !paused),
+      ...(hasRealActivity
+        ? {
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              color: stroke,
+              width: 14,
+              height: 14,
+            },
+          }
+        : {}),
       label: paused
         ? "Flujo pausado"
         : activityLabel ?? (conditioned ? "Condición activa" : undefined),
@@ -316,6 +474,13 @@ export function buildTopologyGraph(params: {
         stroke,
         strokeWidth: hasRealActivity ? 2.8 : 1.6,
         strokeDasharray: paused ? "6 5" : undefined,
+      },
+      data: {
+        logical: true,
+        routePoints:
+          sourceIsAgent && routePoints
+            ? [...routePoints].reverse()
+            : routePoints,
       },
     };
   });

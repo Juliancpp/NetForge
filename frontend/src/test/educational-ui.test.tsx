@@ -272,7 +272,201 @@ describe("Topología lógica NFP y actividad real", () => {
     const edgeDst = graph.edges.find((e) => e.id === "logical-NATIVE-01");
     expect(edgeSrc?.animated).toBe(true);
     expect(edgeDst?.animated).toBe(true);
+    expect(edgeSrc?.source).toBe("BROWSER-Ana");
+    expect(edgeSrc?.target).toBe("netforge-server");
+    expect(edgeDst?.source).toBe("netforge-server");
+    expect(edgeDst?.target).toBe("NATIVE-01");
     expect(String(edgeSrc?.label)).toContain("DATA seq 7");
+  });
+
+  function participants(count: number): Agent[] {
+    return Array.from({ length: count }, (_, index) => {
+      const suffix = String(index + 1).padStart(2, "0");
+      return {
+        id: `NODE-${suffix}`,
+        hostname: `NODE-${suffix}`,
+        ip: `192.168.1.${index + 10}`,
+        mac: `02:4E:46:00:00:${suffix}`,
+        vlan: [10, 20, 30][index % 3]!,
+        status: "online" as const,
+        heartbeat: `t+${index}.000s`,
+        duration: "desde t+1.000s",
+        sessionId: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        clientType: index % 2 === 0 ? ("browser" as const) : ("native" as const),
+      };
+    });
+  }
+
+  function graphFor(list: Agent[]) {
+    return buildTopologyGraph({
+      agents: list,
+      pausedLinks: [],
+      networkConditions: [],
+      apName: "Lab AP",
+      activeActivity: null,
+    });
+  }
+
+  function nodeRectangle(node: ReturnType<typeof graphFor>["nodes"][number]) {
+    const width = Number(node.style?.width ?? 0);
+    const height = Number(node.style?.height ?? 0);
+    return {
+      id: node.id,
+      left: node.position.x,
+      right: node.position.x + width,
+      top: node.position.y,
+      bottom: node.position.y + height,
+    };
+  }
+
+  it.each([1, 2, 3, 4, 6, 10, 15, 20, 30, 40])(
+    "distribuye %i participantes sin superponer tarjetas",
+    (count) => {
+      const graph = graphFor(participants(count));
+      expect(graph.nodes).toHaveLength(count + 2);
+      const rectangles = graph.nodes.map(nodeRectangle);
+      for (let left = 0; left < rectangles.length; left += 1) {
+        for (let right = left + 1; right < rectangles.length; right += 1) {
+          const a = rectangles[left]!;
+          const b = rectangles[right]!;
+          const overlap =
+            a.left < b.right &&
+            a.right > b.left &&
+            a.top < b.bottom &&
+            a.bottom > b.top;
+          expect(overlap, `${a.id} se superpone con ${b.id}`).toBe(false);
+        }
+      }
+      if (count > 10) {
+        const rings = new Set(
+          graph.nodes
+            .filter((node) => node.data.kind === "agent")
+            .map((node) => node.data.ringIndex),
+        );
+        expect(rings.size).toBeGreaterThan(1);
+      }
+    },
+  );
+
+  it.each([1, 3, 4, 10, 20, 40])(
+    "crea exactamente un enlace lógico servidor-agente para %i participantes",
+    (count) => {
+      const expectedAgents = new Set(
+        participants(count).map((agent) => agent.id),
+      );
+      const graph = graphFor(participants(count));
+      const logical = graph.edges.filter((edge) => edge.data?.["logical"]);
+      expect(logical).toHaveLength(count);
+      for (const edge of logical) {
+        expect(
+          edge.source === "netforge-server" || edge.target === "netforge-server",
+        ).toBe(true);
+        const agentId =
+          edge.source === "netforge-server" ? edge.target : edge.source;
+        expect(expectedAgents.has(agentId)).toBe(true);
+        expect(
+          expectedAgents.has(edge.source) && expectedAgents.has(edge.target),
+        ).toBe(false);
+      }
+    },
+  );
+
+  it("enruta 40 enlaces sin atravesar tarjetas ajenas", () => {
+    const graph = graphFor(participants(40));
+    const rectangles = new Map(
+      graph.nodes.map((node) => [node.id, nodeRectangle(node)]),
+    );
+    const centerOf = (nodeId: string) => {
+      const rectangle = rectangles.get(nodeId)!;
+      return {
+        x: (rectangle.left + rectangle.right) / 2,
+        y: (rectangle.top + rectangle.bottom) / 2,
+      };
+    };
+    const logical = graph.edges.filter((edge) => edge.data?.["logical"]);
+    for (const edge of logical) {
+      const route = (edge.data?.["routePoints"] ?? []) as Array<{
+        x: number;
+        y: number;
+      }>;
+      const points = [centerOf(edge.source), ...route, centerOf(edge.target)];
+      for (let segment = 1; segment < points.length; segment += 1) {
+        const start = points[segment - 1]!;
+        const end = points[segment]!;
+        const samples = Math.max(
+          2,
+          Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / 4),
+        );
+        for (let sample = 1; sample < samples; sample += 1) {
+          const ratio = sample / samples;
+          const point = {
+            x: start.x + (end.x - start.x) * ratio,
+            y: start.y + (end.y - start.y) * ratio,
+          };
+          for (const rectangle of rectangles.values()) {
+            if (
+              rectangle.id === edge.source ||
+              rectangle.id === edge.target
+            ) {
+              continue;
+            }
+            const inside =
+              point.x > rectangle.left &&
+              point.x < rectangle.right &&
+              point.y > rectangle.top &&
+              point.y < rectangle.bottom;
+            expect(
+              inside,
+              `${edge.id} atraviesa la tarjeta ${rectangle.id}`,
+            ).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it("mantiene posiciones deterministas ante métricas, eventos y orden de entrada", () => {
+    const original = participants(20);
+    const updated = [...original]
+      .reverse()
+      .map((agent, index) => ({
+        ...agent,
+        heartbeat: `t+${100 + index}.000s`,
+        status: index === 0 ? ("offline" as const) : agent.status,
+      }));
+    const before = graphFor(original);
+    const after = graphFor(updated);
+    const positions = (graph: typeof before) =>
+      Object.fromEntries(
+        graph.nodes.map((node) => [node.id, node.position]),
+      );
+    expect(positions(after)).toEqual(positions(before));
+  });
+
+  it("incorpora y retira participantes sin enlaces residuales", () => {
+    const initial = participants(4);
+    const joined = graphFor(participants(5));
+    expect(joined.nodes.some((node) => node.id === "NODE-05")).toBe(true);
+    expect(joined.edges.some((edge) => edge.id === "logical-NODE-05")).toBe(true);
+
+    const disconnected = graphFor(initial.slice(0, 3));
+    expect(disconnected.nodes.some((node) => node.id === "NODE-04")).toBe(false);
+    expect(
+      disconnected.edges.some((edge) => edge.id === "logical-NODE-04"),
+    ).toBe(false);
+    expect(
+      disconnected.edges.filter((edge) => edge.data?.["logical"]),
+    ).toHaveLength(3);
+  });
+
+  it("conserva colores VLAN en tarjetas y enlaces lógicos", () => {
+    const graph = graphFor(participants(3));
+    for (const agent of participants(3)) {
+      const node = graph.nodes.find((item) => item.id === agent.id);
+      const edge = graph.edges.find((item) => item.id === `logical-${agent.id}`);
+      expect(node?.data.agent?.vlan).toBe(agent.vlan);
+      expect(edge?.style?.stroke).toBe(vlanColor(agent.vlan).stroke);
+    }
   });
 });
 
