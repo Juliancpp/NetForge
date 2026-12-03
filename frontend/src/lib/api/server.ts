@@ -1,5 +1,6 @@
 import type { ApiClient } from "./client";
 import {
+  AdminSessionResponseSchema,
   CancelFaultResponseSchema,
   ClearMacResponseSchema,
   DeleteConditionsResponseSchema,
@@ -28,6 +29,13 @@ const adminHeaders = (token: string): HeadersInit => ({
 
 export function createServerApi(client: ApiClient) {
   return {
+    verifyAdminSession: (token: string) =>
+      client.get(
+        "/api/v1/admin/session",
+        AdminSessionResponseSchema,
+        undefined,
+        adminHeaders(token),
+      ),
     async overview(signal?: AbortSignal) {
       const [
         health,

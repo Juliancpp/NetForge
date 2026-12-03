@@ -88,10 +88,12 @@ async def open_from_sidebar(browser: Browser, path: str):
 
 async def configure_token(browser: Browser, token: str = ADMIN_TOKEN):
     await browser.navigate("/server/settings")
-    await browser.wait_text("Server Administration")
+    await browser.wait_text("Acceso administrativo")
     await set_control(browser, "admin-token", token)
     await click(browser, "set-admin-token")
-    await browser.wait_text("Token held in memory")
+    await browser.wait_testid_state(
+        "admin-token-state", "data-authenticated", "true"
+    )
 
 
 async def send_message(content: str):
@@ -116,7 +118,7 @@ def agent_metrics():
 async def test_topology_and_mac(browser: Browser):
     await browser.navigate("/server/topology")
     text = await browser.wait_text("f09-agent-b")
-    assert "f09-agent-a" in text and "Not a physical WLAN map" in text
+    assert "f09-agent-a" in text and "No es un mapa físico de radio WLAN" in text
     await browser.navigate("/server/agents")
     text = await browser.wait_text("f09-agent-a")
     assert "02:00:00:00:00:01" in text and "02:00:00:00:00:02" in text
@@ -131,7 +133,8 @@ async def test_topology_and_mac(browser: Browser):
     await click(browser, "clear-mac")
     await click(browser, "confirm-clear-mac")
     await wait_for(lambda: request_json("/api/v1/mac-table")[1]["entries"] == [])
-    assert "No learned MAC entries" in await browser.wait_text("No learned MAC entries")
+    empty_msg = "No hay entradas MAC aprendidas"
+    assert empty_msg in await browser.wait_text(empty_msg)
     await browser.screenshot("f09-b-topology-mac-table.png")
     print("PASS test_server_topology_and_mac_table_reflect_real_switching")
 
@@ -261,7 +264,7 @@ async def test_conditions_and_pause(browser: Browser):
     async with asyncio.timeout(5):
         while not await evaluate(
             browser,
-            """(() => { const row = [...document.querySelectorAll('tr')].find(item => item.innerText.includes('network condition')); const button = row?.querySelector('button'); return Boolean(button && !button.disabled); })()""",
+            """(() => { const row = [...document.querySelectorAll('tr')].find(item => item.innerText.includes('Condición de red')); const button = row?.querySelector('button'); return Boolean(button && !button.disabled); })()""",
         ):
             await asyncio.sleep(0.1)
     await click(browser, "remove-condition-ui-f09-agent-a-f09-agent-b")
@@ -269,7 +272,7 @@ async def test_conditions_and_pause(browser: Browser):
         lambda: request_json("/api/v1/network-conditions")[1]["conditions"] == []
     )
     text = await browser.text()
-    assert "Jitter" in text and "Packet loss" in text and "BER" in text
+    assert "Jitter" in text and "Pérdida de tramas" in text and "BER" in text
     await browser.screenshot("f09-b-network-conditions.png")
     print("PASS test_server_network_conditions_and_pause_controls")
 
@@ -278,10 +281,10 @@ async def test_authorization_and_recovery(browser: Browser):
     await send_message("F09-B authorization setup")
     await wait_for(lambda: len(request_json("/api/v1/mac-table")[1]["entries"]) > 0)
     await browser.navigate("/server/mac-table")
-    await browser.wait_text("Clear MAC table")
+    await browser.wait_text("Limpiar tabla MAC")
     await click(browser, "clear-mac")
     await click(browser, "confirm-clear-mac")
-    await browser.wait_text("Enter the administrator token")
+    await browser.wait_text("Inicia la sesión administrativa una vez")
     await configure_token(browser, "incorrect-token")
     await open_from_sidebar(browser, "/server/mac-table")
     await click(browser, "clear-mac")
@@ -297,12 +300,22 @@ async def test_authorization_and_recovery(browser: Browser):
     os.kill(server_pid, signal.SIGSTOP)
     try:
         await browser.navigate("/server")
-        text = await browser.wait_text("Server API error", timeout=12)
-        assert "No synthetic network data is shown" in text and "DEMO MODE" not in text
+        await browser.wait_testid_state(
+            "server-api-state", "data-api-state", "error", timeout=12
+        )
+        text = await browser.text()
+        assert (
+            "No se muestran datos ficticios de red" in text
+            and "MODO DEMO" not in text
+        )
     finally:
         os.kill(server_pid, signal.SIGCONT)
-    await browser.wait_text("Server API connected", timeout=12)
-    await browser.wait_text("2 registered agents", timeout=12)
+    await browser.wait_testid_state(
+        "server-api-state", "data-api-state", "connected", timeout=12
+    )
+    await browser.wait_testid_state(
+        "connected-agent-count", "data-agent-count", "2", timeout=12
+    )
     await browser.screenshot("f09-b-admin-recovery.png")
     print("PASS test_server_admin_authorization_and_error_recovery")
 

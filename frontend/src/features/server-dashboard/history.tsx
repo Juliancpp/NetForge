@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { Empty, Notice, PageHeading, Section } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
+import { translateBackendError } from "@/lib/i18n/es";
 import { observabilityApi } from "@/services/observability";
 
 const categories = [
@@ -23,52 +24,60 @@ const categories = [
 type Category = (typeof categories)[number];
 type HistoryRow = Record<string, unknown>;
 
+const categoryLabels: Record<Category, string> = {
+  sessions: "Sesiones (sessions)",
+  events: "Eventos (events)",
+  telemetry: "Telemetría (telemetry)",
+  transmissions: "Transmisiones (transmissions)",
+  transfers: "Transferencias (transfers)",
+};
+
 const columns: Record<Category, Array<[string, string]>> = {
   sessions: [
-    ["node_id", "Node"],
-    ["session_id", "Session"],
-    ["virtual_mac", "MAC"],
+    ["node_id", "Nodo"],
+    ["session_id", "Sesión"],
+    ["virtual_mac", "MAC virtual"],
     ["vlan_id", "VLAN"],
-    ["connected_at", "Connected"],
-    ["disconnected_at", "Disconnected"],
+    ["connected_at", "Conectado"],
+    ["disconnected_at", "Desconectado"],
   ],
   events: [
-    ["occurred_at", "Timestamp"],
-    ["event_type", "Event"],
-    ["node_id", "Node"],
-    ["session_id", "Session"],
+    ["occurred_at", "Fecha/Hora"],
+    ["event_type", "Evento"],
+    ["node_id", "Nodo"],
+    ["session_id", "Sesión"],
     ["vlan_id", "VLAN"],
-    ["frame_type", "Frame"],
+    ["frame_type", "Trama"],
   ],
   telemetry: [
-    ["received_at", "Received"],
-    ["node_id", "Node"],
-    ["reporting_session", "Session"],
-    ["process_instance_id", "Process"],
-    ["report_sequence", "Report"],
-    ["measurement_timestamp", "Measured"],
+    ["received_at", "Recibido"],
+    ["node_id", "Nodo"],
+    ["reporting_session", "Sesión"],
+    ["process_instance_id", "Proceso"],
+    ["report_sequence", "Reporte"],
+    ["measurement_timestamp", "Medido"],
   ],
   transmissions: [
-    ["updated_at", "Updated"],
-    ["transmission_id", "Transmission"],
-    ["reporting_session", "Session"],
-    ["frame_type", "Frame"],
-    ["state", "State"],
-    ["retry_count", "Retries"],
+    ["updated_at", "Actualizado"],
+    ["transmission_id", "Transmisión"],
+    ["reporting_session", "Sesión"],
+    ["frame_type", "Trama"],
+    ["state", "Estado"],
+    ["retry_count", "Reintentos"],
   ],
   transfers: [
-    ["updated_at", "Updated"],
-    ["transfer_id", "Transfer UUID"],
-    ["reporting_session", "Session"],
-    ["direction", "Direction"],
-    ["status", "Status"],
-    ["confirmed_bytes", "Confirmed bytes"],
+    ["updated_at", "Actualizado"],
+    ["transfer_id", "UUID transferencia"],
+    ["reporting_session", "Sesión"],
+    ["direction", "Dirección"],
+    ["status", "Estado"],
+    ["confirmed_bytes", "Bytes confirmados"],
   ],
 };
 
 function show(value: unknown) {
   if (value === null || value === undefined || value === "")
-    return "Unavailable";
+    return "No disponible";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
@@ -132,8 +141,8 @@ export function HistoricalDashboard() {
           setRows([]);
           setError(
             reason instanceof Error
-              ? reason.message
-              : "Historical query failed.",
+              ? translateBackendError(reason.message)
+              : "Falló la consulta al historial.",
           );
         }
       })
@@ -152,7 +161,7 @@ export function HistoricalDashboard() {
         typeof metrics === "object" && metrics !== null
           ? (metrics as HistoryRow)
           : {};
-      const process = String(row["process_instance_id"] ?? "unknown");
+      const process = String(row["process_instance_id"] ?? "desconocido");
       const point = {
         time: String(row["measurement_timestamp"] ?? row["received_at"] ?? ""),
         process,
@@ -174,7 +183,7 @@ export function HistoricalDashboard() {
           ? [
               {
                 time: point.time,
-                process: "process boundary",
+                process: "límite de proceso",
                 rtt: null,
                 retransmissions: null,
                 crc: null,
@@ -198,18 +207,23 @@ export function HistoricalDashboard() {
   return (
     <>
       <PageHeading
-        title="Historical Data"
-        description="Bounded, paginated SQLite history. Live operational state is intentionally separate."
+        title="Historial persistente (SQLite)"
+        description="Registros paginados guardados en disco SQLite. Es independiente del estado vivo en memoria RAM (como la tabla MAC activa)."
         action={
           <Button onClick={() => setRevision((value) => value + 1)}>
-            <RefreshCw /> Refresh
+            <RefreshCw /> Actualizar
           </Button>
         }
       />
-      <Section title="Historical query" icon={<Database />}>
+      <Notice>
+        Diferencia clave: el historial mostrado aquí proviene de escritura
+        asíncrona en disco (SQLite) para auditoría posterior, mientras que la
+        tabla MAC y las sesiones activas operan en memoria RAM del switch NFP.
+      </Notice>
+      <Section title="Consulta histórica" icon={<Database />}>
         <div className="toolbar flex-wrap" data-testid="history-controls">
-          <label>
-            Category
+          <label className="field-label">
+            Categoría
             <select
               data-testid="history-category"
               value={category}
@@ -219,7 +233,7 @@ export function HistoricalDashboard() {
             >
               {categories.map((value) => (
                 <option key={value} value={value}>
-                  {value}
+                  {categoryLabels[value]}
                 </option>
               ))}
             </select>
@@ -227,19 +241,19 @@ export function HistoricalDashboard() {
           {(category === "sessions" ||
             category === "events" ||
             category === "telemetry") && (
-            <label>
+            <label className="field-label">
               Node ID
               <input
-                aria-label="Historical Node ID"
+                aria-label="Node ID histórico"
                 value={filters.node_id}
                 onChange={(event) => setFilter("node_id", event.target.value)}
               />
             </label>
           )}
-          <label>
-            Session UUID
+          <label className="field-label">
+            UUID de sesión
             <input
-              aria-label="Historical session UUID"
+              aria-label="UUID de sesión histórico"
               value={filters.session_id}
               onChange={(event) => setFilter("session_id", event.target.value)}
             />
@@ -248,10 +262,10 @@ export function HistoricalDashboard() {
             category === "events" ||
             category === "telemetry" ||
             category === "transfers") && (
-            <label>
+            <label className="field-label">
               VLAN
               <input
-                aria-label="Historical VLAN"
+                aria-label="VLAN histórica"
                 type="number"
                 min={0}
                 max={4094}
@@ -261,10 +275,10 @@ export function HistoricalDashboard() {
             </label>
           )}
           {category === "events" && (
-            <label>
-              Event type
+            <label className="field-label">
+              Tipo de evento
               <input
-                aria-label="Historical event type"
+                aria-label="Tipo de evento histórico"
                 value={filters.event_type}
                 onChange={(event) =>
                   setFilter("event_type", event.target.value)
@@ -273,20 +287,20 @@ export function HistoricalDashboard() {
             </label>
           )}
           {(category === "transmissions" || category === "transfers") && (
-            <label>
-              Status
+            <label className="field-label">
+              Estado
               <input
-                aria-label="Historical status"
+                aria-label="Estado histórico"
                 value={filters.status}
                 onChange={(event) => setFilter("status", event.target.value)}
               />
             </label>
           )}
           {category === "transmissions" && (
-            <label>
-              Frame type
+            <label className="field-label">
+              Tipo de trama
               <input
-                aria-label="Historical frame type"
+                aria-label="Tipo de trama histórico"
                 value={filters.frame_type}
                 onChange={(event) =>
                   setFilter("frame_type", event.target.value)
@@ -296,36 +310,36 @@ export function HistoricalDashboard() {
           )}
           {category === "transfers" && (
             <>
-              <label>
-                Transfer UUID
+              <label className="field-label">
+                UUID de transferencia
                 <input
-                  aria-label="Historical transfer UUID"
+                  aria-label="UUID de transferencia histórico"
                   value={filters.transfer_id}
                   onChange={(event) =>
                     setFilter("transfer_id", event.target.value)
                   }
                 />
               </label>
-              <label>
-                Direction
+              <label className="field-label">
+                Dirección
                 <select
-                  aria-label="Historical direction"
+                  aria-label="Dirección histórica"
                   value={filters.direction}
                   onChange={(event) =>
                     setFilter("direction", event.target.value)
                   }
                 >
-                  <option value="">Any</option>
-                  <option value="outgoing">Outgoing</option>
-                  <option value="incoming">Incoming</option>
+                  <option value="">Cualquiera</option>
+                  <option value="outgoing">Saliente (outgoing)</option>
+                  <option value="incoming">Entrante (incoming)</option>
                 </select>
               </label>
             </>
           )}
-          <label>
-            From
+          <label className="field-label">
+            Desde
             <input
-              aria-label="Historical start"
+              aria-label="Inicio histórico"
               type="datetime-local"
               value={start}
               onChange={(event) =>
@@ -333,10 +347,10 @@ export function HistoricalDashboard() {
               }
             />
           </label>
-          <label>
-            To
+          <label className="field-label">
+            Hasta
             <input
-              aria-label="Historical end"
+              aria-label="Fin histórico"
               type="datetime-local"
               value={end}
               onChange={(event) =>
@@ -344,8 +358,8 @@ export function HistoricalDashboard() {
               }
             />
           </label>
-          <label>
-            Page size
+          <label className="field-label">
+            Tamaño de página
             <select
               data-testid="history-page-size"
               value={limit}
@@ -363,10 +377,10 @@ export function HistoricalDashboard() {
           </label>
         </div>
         {error && (
-          <Notice>{error} No synthetic historical rows are substituted.</Notice>
+          <Notice>{error} No se sustituyen filas históricas ficticias.</Notice>
         )}
         {loading ? (
-          <Empty>Loading persisted {category}…</Empty>
+          <Empty>Cargando registros persistidos ({category})…</Empty>
         ) : rows.length ? (
           <div className="table-scroll">
             <table className="data-table" data-testid="history-table">
@@ -406,31 +420,39 @@ export function HistoricalDashboard() {
             </table>
           </div>
         ) : (
-          !error && <Empty>No persisted {category} match this query.</Empty>
+          !error && (
+            <Empty>
+              No hay registros persistidos en {category} que coincidan con esta
+              consulta.
+            </Empty>
+          )
         )}
-        <div className="toolbar justify-end">
+        <div className="toolbar justify-end px-4 py-3">
           <span className="section-note">
-            Rows {rows.length ? offset + 1 : 0}–{offset + rows.length}; the API
-            does not expose a fabricated total.
+            Filas {rows.length ? offset + 1 : 0}–{offset + rows.length}; la API
+            evita fabricar totales ficticios.
           </span>
           <Button
             variant="outline"
             disabled={offset === 0 || loading}
             onClick={() => setOffset(Math.max(0, offset - limit))}
           >
-            Previous
+            Anterior
           </Button>
           <Button
             variant="outline"
             disabled={!hasMore || loading}
             onClick={() => setOffset(offset + limit)}
           >
-            Next
+            Siguiente
           </Button>
         </div>
       </Section>
       {category === "telemetry" && chart.length > 0 && (
-        <Section title="Persisted telemetry samples" icon={<Database />}>
+        <Section
+          title="Muestras de telemetría persistidas en SQLite"
+          icon={<Database />}
+        >
           <div className="chart-wrap" data-testid="history-telemetry-chart">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chart}>
@@ -440,21 +462,21 @@ export function HistoricalDashboard() {
                 <Tooltip />
                 <Line
                   dataKey="rtt"
-                  name="Average RTT (ms)"
+                  name="RTT promedio (ms)"
                   stroke="var(--primary)"
                   dot={false}
                   connectNulls={false}
                 />
                 <Line
                   dataKey="retransmissions"
-                  name="Retransmissions"
+                  name="Retransmisiones"
                   stroke="var(--warning)"
                   dot={false}
                   connectNulls={false}
                 />
                 <Line
                   dataKey="crc"
-                  name="CRC errors"
+                  name="Errores CRC"
                   stroke="var(--destructive)"
                   dot={false}
                   connectNulls={false}
@@ -463,9 +485,9 @@ export function HistoricalDashboard() {
             </ResponsiveContainer>
           </div>
           <p className="legend">
-            Each sample retains its session and process identity in the table.
-            Missing values remain gaps; process resets are not joined into
-            derived rates.
+            Cada muestra conserva su sesión e instancia de proceso. Los valores
+            ausentes permanecen como huecos y no se interpolan reinicios de
+            proceso.
           </p>
         </Section>
       )}

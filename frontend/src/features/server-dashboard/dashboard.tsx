@@ -15,11 +15,22 @@ import {
   SearchBox,
   Section,
 } from "@/components/shared/ui";
+import {
+  describeEventCategory,
+  translateBackendError,
+  translateClientType,
+  translateEventCategory,
+  translateForwardingDecision,
+  translateNodeStatus,
+  translateSeverity,
+} from "@/lib/i18n/es";
 import { downloadData, useNetwork } from "@/services/network";
 import { serverAdmin } from "@/services/server-admin";
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "The operation failed.";
+  return error instanceof Error
+    ? translateBackendError(error.message)
+    : "La operación falló.";
 }
 
 function detail(value: unknown) {
@@ -27,6 +38,23 @@ function detail(value: unknown) {
     ? String(value)
     : "—";
 }
+
+const COMMUNICATION_EVENT_CATEGORIES = new Set([
+  "FRAME_RECEIVED",
+  "MAC_LEARNED",
+  "FRAME_FLOODED",
+  "FRAME_FORWARDED",
+  "VLAN_DROP",
+  "RETRANSMISSION",
+  "ACK_TIMEOUT",
+  "CRC_ERROR",
+  "FRAME_REJECTED",
+  "FILE_TRANSFER_RECEIVING",
+  "FILE_CHUNK_RECEIVED",
+  "FILE_TRANSFER_PROGRESS",
+  "FILE_TRANSFER_COMPLETED",
+  "FILE_TRANSFER_FAILED",
+]);
 
 export function ServerAgents() {
   const data = useNetwork();
@@ -44,8 +72,8 @@ export function ServerAgents() {
   return (
     <>
       <PageHeading
-        title="Connected Agents"
-        description="Real Server registry entries. Learned MAC entries are tracked separately."
+        title="Agentes conectados"
+        description="Registro real de nodos conectados al Servidor NetForge. Las entradas MAC aprendidas se gestionan por separado en la tabla del switch lógico NFP."
         action={
           <Button
             variant="outline"
@@ -53,7 +81,7 @@ export function ServerAgents() {
             onClick={() => downloadData("netforge-agents.json", agents)}
           >
             <Download />
-            Export
+            Exportar
           </Button>
         }
       />
@@ -61,14 +89,14 @@ export function ServerAgents() {
         <SearchBox
           value={query}
           onChange={setQuery}
-          placeholder="Search node, MAC, or session…"
+          placeholder="Buscar nodo, MAC o sesión…"
         />
         <select
-          aria-label="Filter agents by VLAN"
+          aria-label="Filtrar agentes por VLAN"
           value={vlan}
           onChange={(event) => setVlan(event.target.value)}
         >
-          <option value="all">All VLANs</option>
+          <option value="all">Todas las VLAN</option>
           {data.vlans.map((item) => (
             <option key={item.id} value={item.id}>
               VLAN {item.id}
@@ -76,28 +104,28 @@ export function ServerAgents() {
           ))}
         </select>
         <select
-          aria-label="Filter agents by status"
+          aria-label="Filtrar agentes por estado"
           value={status}
           onChange={(event) => setStatus(event.target.value)}
         >
-          <option value="all">All statuses</option>
-          <option value="online">online</option>
-          <option value="offline">offline</option>
+          <option value="all">Todos los estados</option>
+          <option value="online">En línea (online)</option>
+          <option value="offline">Desconectado (offline)</option>
         </select>
       </div>
-      <Section title="Server node registry" icon={<Monitor />}>
+      <Section title="Registro de nodos del Servidor" icon={<Monitor />}>
         <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
                 <th>NODE ID</th>
-                <th>CLIENT</th>
-                <th>VIRTUAL MAC</th>
+                <th>TIPO DE CLIENTE</th>
+                <th>MAC VIRTUAL</th>
                 <th>VLAN</th>
-                <th>SESSION UUID</th>
-                <th>STATUS</th>
-                <th>CONNECTED</th>
-                <th>LAST HEARTBEAT</th>
+                <th>UUID DE SESIÓN</th>
+                <th>ESTADO</th>
+                <th>CONECTADO</th>
+                <th>ÚLTIMO LATIDO</th>
               </tr>
             </thead>
             <tbody>
@@ -107,19 +135,24 @@ export function ServerAgents() {
                   data-testid={`agent-${agent.id}`}
                 >
                   <td>{agent.id}</td>
-                  <td>{agent.clientType ?? "unknown"}</td>
+                  <td>
+                    <Badge tone={agent.clientType === "browser" ? "cyan" : "muted"}>
+                      {translateClientType(agent.clientType)} (
+                      {agent.clientType ?? "desconocido"})
+                    </Badge>
+                  </td>
                   <td className="mono">{agent.mac}</td>
                   <td>
                     <Badge tone={agent.vlan === 20 ? "violet" : "cyan"}>
-                      {agent.vlan}
+                      VLAN {agent.vlan}
                     </Badge>
                   </td>
-                  <td className="mono">{agent.sessionId ?? "Unavailable"}</td>
+                  <td className="mono">{agent.sessionId ?? "No disponible"}</td>
                   <td>
                     <Badge
                       tone={agent.status === "online" ? "success" : "muted"}
                     >
-                      {agent.status}
+                      {translateNodeStatus(agent.status)}
                     </Badge>
                   </td>
                   <td className="mono">
@@ -134,7 +167,7 @@ export function ServerAgents() {
           </table>
         </div>
         {!agents.length && (
-          <Empty>No registry entries match these filters.</Empty>
+          <Empty>No hay nodos en el registro que coincidan con los filtros.</Empty>
         )}
       </Section>
     </>
@@ -152,6 +185,25 @@ export function ServerMacTable() {
     ...data.agents.map((agent) => agent.lastHeartbeatMonotonic ?? 0),
     ...data.macTable.map((entry) => entry.lastSeenMonotonic ?? 0),
   );
+  const recentLearnedKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const event of data.serverEvents.slice(0, 12)) {
+      if (event.category !== "MAC_LEARNED") continue;
+      const mac =
+        typeof event.details["mac"] === "string"
+          ? event.details["mac"].toUpperCase()
+          : typeof event.details["source_mac"] === "string"
+            ? event.details["source_mac"].toUpperCase()
+            : null;
+      const vlan =
+        typeof event.details["vlan_id"] === "number"
+          ? event.details["vlan_id"]
+          : null;
+      if (mac && vlan !== null) keys.add(`${vlan}|${mac}`);
+    }
+    return keys;
+  }, [data.serverEvents]);
+
   const entries = data.macTable.filter((entry) =>
     `${entry.mac} ${entry.agent} ${entry.sessionId ?? ""}`
       .toLowerCase()
@@ -172,8 +224,8 @@ export function ServerMacTable() {
   return (
     <>
       <PageHeading
-        title="MAC Address Table"
-        description="Real forwarding entries learned by the Server. Clearing them does not disconnect Agents."
+        title="Tabla MAC del switch lógico NFP"
+        description="Entradas reales de reenvío aprendidas en memoria por el switch lógico NFP del Servidor. Limpiar esta tabla no desconecta a los agentes ni borra la persistencia SQLite."
         action={
           <Button
             data-testid="clear-mac"
@@ -183,7 +235,7 @@ export function ServerMacTable() {
             disabled={busy || !data.macTable.length}
           >
             <Trash2 />
-            Clear MAC table
+            Limpiar tabla MAC
           </Button>
         }
       />
@@ -192,60 +244,118 @@ export function ServerMacTable() {
           {error}
         </div>
       )}
+      <div className="edu-grid">
+        <div className="edu-card">
+          <h3>Aprendizaje MAC (switch lógico NFP)</h3>
+          <p>
+            Al llegar una trama al switch lógico NFP, se asocia la MAC virtual
+            origen con el puerto lógico y VLAN en memoria RAM. No ocurre en el
+            switch físico Ethernet o Wi‑Fi.
+          </p>
+        </div>
+        <div className="edu-card">
+          <h3>Reenvío (FORWARD) vs Inundación (FLOOD)</h3>
+          <p>
+            Si la MAC destino figura en la tabla para esa misma VLAN, hace{" "}
+            <strong>FORWARD</strong> al puerto aprendido. Si no existe o expiró
+            por aging, hace <strong>FLOOD</strong> dentro de la VLAN.
+          </p>
+        </div>
+        <div className="edu-card">
+          <h3>Filtrado y Aging (en memoria)</h3>
+          <p>
+            Nunca reenvía hacia el puerto de entrada ni cruza fronteras VLAN (
+            <code>VLAN_DROP</code>). Las entradas caducan en memoria por
+            antigüedad sin afectar el historial en disco SQLite.
+          </p>
+        </div>
+      </div>
       <div className="toolbar">
         <SearchBox
           value={query}
           onChange={setQuery}
-          placeholder="Search MAC, node, or session…"
+          placeholder="Buscar MAC, nodo o sesión…"
         />
-        <Badge tone="cyan">{data.macTable.length} learned</Badge>
+        <Badge tone="cyan">{data.macTable.length} entradas aprendidas</Badge>
+        {recentLearnedKeys.size > 0 && (
+          <Badge tone="success">
+            {recentLearnedKeys.size} aprendida(s) recientemente (MAC_LEARNED)
+          </Badge>
+        )}
       </div>
-      <Section title="Forwarding database" icon={<TableProperties />}>
+      <Section
+        title="Base de reenvío MAC en memoria (Switch lógico NFP)"
+        icon={<TableProperties />}
+      >
         <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
-                <th>MAC</th>
+                <th>DIRECCIÓN MAC</th>
                 <th>VLAN</th>
-                <th>LOGICAL PORT</th>
-                <th>NODE ID</th>
-                <th>SESSION UUID</th>
-                <th>LAST SEEN</th>
-                <th>OBSERVED AGE</th>
+                <th>PUERTO LÓGICO</th>
+                <th>NODO</th>
+                <th>SESIÓN</th>
+                <th>ÚLTIMA ACTIVIDAD</th>
+                <th>ANTIGÜEDAD</th>
               </tr>
             </thead>
             <tbody>
-              {entries.map((entry) => (
-                <tr key={`${entry.vlan}-${entry.mac}`}>
-                  <td className="mono text-primary">{entry.mac}</td>
-                  <td>{entry.vlan}</td>
-                  <td className="mono">{entry.portId ?? "Unavailable"}</td>
-                  <td>{entry.agent}</td>
-                  <td className="mono">{entry.sessionId ?? "Unavailable"}</td>
-                  <td className="mono">{entry.lastSeen}</td>
-                  <td className="mono">
-                    {entry.lastSeenMonotonic === undefined
-                      ? "Unavailable"
-                      : `${Math.max(0, clock - entry.lastSeenMonotonic).toFixed(1)} s`}
-                  </td>
-                </tr>
-              ))}
+              {entries.map((entry) => {
+                const isRecent = recentLearnedKeys.has(
+                  `${entry.vlan}|${entry.mac.toUpperCase()}`,
+                );
+                return (
+                  <tr
+                    key={`${entry.vlan}-${entry.mac}`}
+                    className={isRecent ? "mac-row-new" : undefined}
+                  >
+                    <td className="mono text-primary">
+                      {entry.mac}
+                      {isRecent && (
+                        <small className="ml-2 text-success">
+                          ● MAC_LEARNED
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <Badge tone={entry.vlan === 20 ? "violet" : "cyan"}>
+                        VLAN {entry.vlan}
+                      </Badge>
+                    </td>
+                    <td className="mono">{entry.portId ?? "No disponible"}</td>
+                    <td>{entry.agent}</td>
+                    <td className="mono">
+                      {entry.sessionId ?? "No disponible"}
+                    </td>
+                    <td className="mono">{entry.lastSeen}</td>
+                    <td className="mono">
+                      {entry.lastSeenMonotonic === undefined
+                        ? "No disponible"
+                        : `${Math.max(0, clock - entry.lastSeenMonotonic).toFixed(1)} s`}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
         {!entries.length && (
           <Empty>
-            No learned MAC entries. This does not mean no Agents are connected.
+            No hay entradas MAC aprendidas en memoria. Esto no significa que no
+            haya agentes conectados: la tabla se llena al enviar tramas NFP.
           </Empty>
         )}
       </Section>
       {confirm && (
         <Drawer
-          title="Clear learned MAC entries?"
+          title="¿Limpiar entradas MAC aprendidas?"
           onClose={() => setConfirm(false)}
         >
           <p className="my-6 text-sm text-muted-foreground">
-            The authenticated Server operation removes forwarding entries only.
+            Esta operación autenticada borra únicamente las entradas de reenvío
+            en memoria del switch lógico NFP (provocará FLOOD en la próxima
+            trama hasta volver a aprender).
           </p>
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -259,10 +369,10 @@ export function ServerMacTable() {
               disabled={busy}
               onClick={() => void clear()}
             >
-              {busy ? "Clearing…" : "Clear entries"}
+              {busy ? "Limpiando…" : "Limpiar entradas"}
             </Button>
             <Button variant="outline" onClick={() => setConfirm(false)}>
-              Cancel
+              Cancelar
             </Button>
           </div>
         </Drawer>
@@ -295,8 +405,8 @@ export function ServerTraffic() {
   return (
     <>
       <PageHeading
-        title="Traffic Monitor"
-        description="Bounded Server event observations. Forwarding is not proof of remote application delivery."
+        title="Monitor de tráfico del Servidor"
+        description="Observaciones reales de conmutación en el Servidor NFP. Que el Servidor reenvíe una trama no garantiza por sí solo su recepción en el destino remoto."
         action={
           <Button
             variant="outline"
@@ -304,51 +414,53 @@ export function ServerTraffic() {
             onClick={() => downloadData("netforge-server-events.json", events)}
           >
             <Download />
-            Export
+            Exportar
           </Button>
         }
       />
       <div className="toolbar">
         <select
-          aria-label="Filter by event type"
+          aria-label="Filtrar por tipo de evento"
           value={eventType}
           onChange={(event) => setEventType(event.target.value)}
         >
-          <option value="all">All event types</option>
+          <option value="all">Todos los eventos</option>
           {[...new Set(data.serverEvents.map((event) => event.category))].map(
             (category) => (
-              <option key={category}>{category}</option>
+              <option key={category} value={category}>
+                {translateEventCategory(category)} ({category})
+              </option>
             ),
           )}
         </select>
         <select
-          aria-label="Filter traffic by VLAN"
+          aria-label="Filtrar tráfico por VLAN"
           value={vlan}
           onChange={(event) => setVlan(event.target.value)}
         >
-          <option value="all">All VLANs</option>
+          <option value="all">Todas las VLAN</option>
           {data.vlans.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.id}
+              VLAN {item.id}
             </option>
           ))}
         </select>
         <select
-          aria-label="Filter traffic by agent"
+          aria-label="Filtrar tráfico por agente"
           value={agent}
           onChange={(event) => setAgent(event.target.value)}
         >
-          <option value="all">All Agents</option>
+          <option value="all">Todos los agentes</option>
           {data.agents.map((item) => (
             <option key={item.id}>{item.id}</option>
           ))}
         </select>
         <select
-          aria-label="Filter traffic by frame type"
+          aria-label="Filtrar tráfico por tipo de trama"
           value={frameType}
           onChange={(event) => setFrameType(event.target.value)}
         >
-          <option value="all">All frame types</option>
+          <option value="all">Todos los tipos</option>
           {["DATA", "ACK", "FILE_START", "FILE_CHUNK", "FILE_END"].map(
             (item) => (
               <option key={item}>{item}</option>
@@ -357,35 +469,38 @@ export function ServerTraffic() {
         </select>
         <input
           className="mono"
-          aria-label="Filter by sequence number"
-          placeholder="Sequence"
+          aria-label="Filtrar por número de secuencia"
+          placeholder="Secuencia"
           value={sequence}
           onChange={(event) => setSequence(event.target.value)}
         />
       </div>
-      <Section title={`${events.length} Server events`}>
+      <Section title={`${events.length} eventos del Servidor`}>
         <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
-                <th>TIME</th>
-                <th>EVENT</th>
-                <th>NODE</th>
-                <th>SOURCE MAC</th>
-                <th>DESTINATION MAC</th>
+                <th>TIEMPO</th>
+                <th>EVENTO</th>
+                <th>NODO</th>
+                <th>MAC ORIGEN</th>
+                <th>MAC DESTINO</th>
                 <th>VLAN</th>
-                <th>SEQ</th>
-                <th>FRAME</th>
-                <th>DECISION / DROP</th>
-                <th>RULE</th>
-                <th>SESSION</th>
+                <th>SEC</th>
+                <th>TRAMA</th>
+                <th>DECISIÓN / MOTIVO</th>
+                <th>REGLA</th>
+                <th>SESIÓN</th>
               </tr>
             </thead>
             <tbody>
               {events.map((event) => (
                 <tr key={event.id}>
                   <td className="mono">{event.timestamp}</td>
-                  <td>{event.category}</td>
+                  <td>
+                    {translateEventCategory(event.category)} (
+                    <span className="mono">{event.category}</span>)
+                  </td>
                   <td>{event.source}</td>
                   <td className="mono">
                     {detail(event.details["source_mac"])}
@@ -397,8 +512,10 @@ export function ServerTraffic() {
                   <td>{detail(event.details["sequence_number"])}</td>
                   <td>{detail(event.details["frame_type"])}</td>
                   <td>
-                    {detail(
-                      event.details["decision"] ?? event.details["reason"],
+                    {translateForwardingDecision(
+                      detail(
+                        event.details["decision"] ?? event.details["reason"],
+                      ),
                     )}
                   </td>
                   <td className="mono">{detail(event.details["rule_id"])}</td>
@@ -411,7 +528,7 @@ export function ServerTraffic() {
           </table>
         </div>
         {!events.length && (
-          <Empty>No real Server events match these filters.</Empty>
+          <Empty>No hay eventos reales que coincidan con los filtros.</Empty>
         )}
       </Section>
     </>
@@ -421,54 +538,171 @@ export function ServerTraffic() {
 export function ServerLogs() {
   const data = useNetwork();
   const [query, setQuery] = useState("");
+  const [eventView, setEventView] = useState<"communication" | "all">(
+    "communication",
+  );
   const [category, setCategory] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [nodeFilter, setNodeFilter] = useState("all");
+  const [vlanFilter, setVlanFilter] = useState("all");
+  const [sessionFilter, setSessionFilter] = useState("all");
+
+  const nodeOptions = useMemo(
+    () =>
+      [...new Set(data.serverEvents.map((event) => event.source))].sort(),
+    [data.serverEvents],
+  );
+  const vlanOptions = useMemo(
+    () =>
+      [
+        ...new Set(
+          data.serverEvents
+            .map((event) => event.details["vlan_id"])
+            .filter((v): v is number => typeof v === "number"),
+        ),
+      ].sort((a, b) => a - b),
+    [data.serverEvents],
+  );
+  const sessionOptions = useMemo(
+    () =>
+      [
+        ...new Set(
+          data.serverEvents
+            .map((event) => event.details["origin_session_id"])
+            .filter((s): s is string => typeof s === "string" && s.length > 0),
+        ),
+      ].sort(),
+    [data.serverEvents],
+  );
+
   const events = useMemo(
     () =>
-      data.serverEvents.filter(
-        (event) =>
+      data.serverEvents.filter((event) => {
+        const evVlan = event.details["vlan_id"];
+        const evSession = event.details["origin_session_id"];
+        return (
+          (eventView === "all" ||
+            COMMUNICATION_EVENT_CATEGORIES.has(event.category) ||
+            event.severity === "error" ||
+            event.severity === "warning") &&
           (category === "all" || event.category === category) &&
-          `${event.category} ${event.message} ${event.source}`
+          (severityFilter === "all" || event.severity === severityFilter) &&
+          (nodeFilter === "all" || event.source === nodeFilter) &&
+          (vlanFilter === "all" || String(evVlan ?? "") === vlanFilter) &&
+          (sessionFilter === "all" ||
+            String(evSession ?? "") === sessionFilter) &&
+          `${event.category} ${translateEventCategory(event.category)} ${event.message} ${event.source}`
             .toLowerCase()
-            .includes(query.toLowerCase()),
-      ),
-    [category, data.serverEvents, query],
+            .includes(query.toLowerCase())
+        );
+      }),
+    [
+      category,
+      data.serverEvents,
+      eventView,
+      nodeFilter,
+      query,
+      sessionFilter,
+      severityFilter,
+      vlanFilter,
+    ],
   );
   return (
     <>
       <PageHeading
-        title="Server Event Logs"
-        description="Structured events retained in the Server's bounded in-memory history."
+        title="Registro educativo de eventos"
+        description="Eventos reales retenidos en el historial en memoria del Servidor, traducidos y explicados con acceso al JSON técnico original."
       />
       <div className="toolbar">
+        <select
+          aria-label="Vista del registro"
+          value={eventView}
+          onChange={(event) =>
+            setEventView(event.target.value as "communication" | "all")
+          }
+        >
+          <option value="communication">Eventos de comunicación</option>
+          <option value="all">Todos los eventos</option>
+        </select>
         <SearchBox
           value={query}
           onChange={setQuery}
-          placeholder="Search Server events…"
+          placeholder="Buscar eventos, mensajes o nodos…"
         />
         <select
-          aria-label="Log category"
+          aria-label="Filtrar por categoría"
           value={category}
           onChange={(event) => setCategory(event.target.value)}
         >
-          <option value="all">All categories</option>
+          <option value="all">Todas las categorías</option>
           {[...new Set(data.serverEvents.map((event) => event.category))].map(
             (item) => (
-              <option key={item}>{item}</option>
+              <option key={item} value={item}>
+                {translateEventCategory(item)} ({item})
+              </option>
             ),
           )}
         </select>
+        <select
+          aria-label="Filtrar por gravedad"
+          value={severityFilter}
+          onChange={(event) => setSeverityFilter(event.target.value)}
+        >
+          <option value="all">Todas las gravedades</option>
+          {(["info", "success", "warning", "error"] as const).map((sev) => (
+            <option key={sev} value={sev}>
+              {translateSeverity(sev)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filtrar por nodo"
+          value={nodeFilter}
+          onChange={(event) => setNodeFilter(event.target.value)}
+        >
+          <option value="all">Todos los nodos</option>
+          {nodeOptions.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filtrar por VLAN"
+          value={vlanFilter}
+          onChange={(event) => setVlanFilter(event.target.value)}
+        >
+          <option value="all">Todas las VLAN</option>
+          {vlanOptions.map((item) => (
+            <option key={item} value={String(item)}>
+              VLAN {item}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filtrar por sesión"
+          value={sessionFilter}
+          onChange={(event) => setSessionFilter(event.target.value)}
+        >
+          <option value="all">Todas las sesiones</option>
+          {sessionOptions.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
       </div>
       <Section
-        title="Server event console"
+        title="Consola de eventos del Servidor"
         icon={<Terminal />}
         action={
-          <span className="section-note">{events.length} real events</span>
+          <span className="section-note">{events.length} eventos reales</span>
         }
       >
         {events.map((event) => (
           <details key={event.id} className="border-b border-border px-4 py-3">
             <summary className="cursor-pointer text-xs">
-              <span className="mono mr-3 text-muted-foreground">
+              <span className="mono mr-2 text-muted-foreground">
                 {event.timestamp}
               </span>
               <Badge
@@ -477,19 +711,28 @@ export function ServerLogs() {
                     ? "error"
                     : event.severity === "warning"
                       ? "warning"
-                      : "cyan"
+                      : event.severity === "success"
+                        ? "success"
+                        : "cyan"
                 }
               >
-                {event.category}
+                {translateEventCategory(event.category)} ({event.category})
               </Badge>
-              <span className="ml-3">{event.message}</span>
+              <span className="ml-3 text-foreground">
+                {describeEventCategory(event.category)}
+              </span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">
+                Mensaje técnico original: {event.message}
+              </span>
             </summary>
             <pre className="hex-view mt-3">
               {JSON.stringify(event.details, null, 2)}
             </pre>
           </details>
         ))}
-        {!events.length && <Empty>No real events match these filters.</Empty>}
+        {!events.length && (
+          <Empty>No hay eventos reales que coincidan con estos filtros.</Empty>
+        )}
       </Section>
     </>
   );

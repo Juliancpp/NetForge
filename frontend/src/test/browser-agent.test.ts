@@ -9,6 +9,8 @@ import {
   createBrowserAgentIdentity,
   createEphemeralBrowserIdentity,
   resolveBrowserAgentConfig,
+  sha256Bytes,
+  sha256Portable,
   type BrowserAgentConfig,
   type BrowserAgentPeer,
   type BrowserWebSocketLike,
@@ -22,6 +24,9 @@ import {
   decodeFrame,
   encodeControl,
   encodeForwardingEnvelope,
+  encodeFileChunkPayload,
+  encodeFileEndPayload,
+  encodeFileStartPayload,
   encodeFrame,
   macToBytes,
 } from "../lib/nfp";
@@ -750,7 +755,7 @@ describe("Browser Agent receiving path", () => {
     await rig.engine.dispose();
   });
 
-  it("does not ACK file frames before browser file transfer is supported", async () => {
+  it("accepts and ACKs the start of a browser file transfer", async () => {
     const rig = createRig();
     const socket = await connectRig(rig);
     const fileFrame = encodeFrame({
@@ -759,7 +764,14 @@ describe("Browser Agent receiving path", () => {
       vlanId: 10,
       sequenceNumber: 22,
       frameType: FrameType.FILE_START,
-      payload: new Uint8Array(),
+      payload: encodeFileStartPayload({
+        transferId: "30000000-0000-4000-8000-000000000001",
+        filename: "demo.txt",
+        totalSize: 4n,
+        chunkSize: 4,
+        totalChunks: 1,
+        sha256Digest: new Uint8Array(32),
+      }),
     });
     const envelope = encodeForwardingEnvelope({
       originSessionId: SESSION_B,
@@ -769,11 +781,105 @@ describe("Browser Agent receiving path", () => {
     socket.message(envelope.buffer);
     await flush();
     const snapshot = rig.engine.getSnapshot();
-    expect(socket.sent).toHaveLength(before);
+    expect(socket.sent).toHaveLength(before + 1);
     expect(snapshot.receivedMessages).toHaveLength(0);
-    expect(snapshot.metrics.filtered_frames).toBe(1);
-    expect(snapshot.events.at(-1)?.type).toBe("UNSUPPORTED_FILE_FRAME");
+    expect(snapshot.fileTransfers[0]).toMatchObject({
+      filename: "demo.txt",
+      status: "RECEIVING",
+      direction: "incoming",
+    });
     await rig.engine.dispose();
+  });
+
+  it("reassembles, verifies and exposes a received browser file", async () => {
+    const rig = createRig();
+    const socket = await connectRig(rig);
+    const transferId = "30000000-0000-4000-8000-000000000002";
+    const data = new TextEncoder().encode("demo");
+    const digest = await sha256Bytes(data);
+    const incomingFileFrame = (sequenceNumber: number, frameType: FrameType, payload: Uint8Array) =>
+      encodeForwardingEnvelope({
+        originSessionId: SESSION_B,
+        frameBytes: encodeFrame({
+          sourceMac: macToBytes(MAC_B),
+          destinationMac: macToBytes(MAC_A),
+          vlanId: 10,
+          sequenceNumber,
+          frameType,
+          payload,
+        }),
+      });
+    socket.message(
+      incomingFileFrame(
+        30,
+        FrameType.FILE_START,
+        encodeFileStartPayload({
+          transferId,
+          filename: "demo.txt",
+          totalSize: 4n,
+          chunkSize: 4,
+          totalChunks: 1,
+          sha256Digest: digest,
+        }),
+      ).buffer,
+    );
+    socket.message(
+      incomingFileFrame(
+        31,
+        FrameType.FILE_CHUNK,
+        encodeFileChunkPayload({ transferId, chunkIndex: 0, data }),
+      ).buffer,
+    );
+    socket.message(
+      incomingFileFrame(
+        32,
+        FrameType.FILE_END,
+        encodeFileEndPayload({
+          transferId,
+          totalSize: 4n,
+          totalChunks: 1,
+          sha256Digest: digest,
+        }),
+      ).buffer,
+    );
+    await vi.waitFor(() => {
+      expect(rig.engine.getSnapshot().fileTransfers[0]).toMatchObject({
+        status: "COMPLETED",
+        progress: 100,
+        downloadAvailable: true,
+      });
+    });
+    const downloaded = rig.engine.downloadFile(transferId);
+    expect(downloaded.filename).toBe("demo.txt");
+    const downloadedBytes = await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () =>
+        reject(reader.error ?? new Error("failed to read downloaded Blob"));
+      reader.onload = () => {
+        if (!(reader.result instanceof ArrayBuffer)) {
+          reject(new TypeError("downloaded Blob did not produce an ArrayBuffer"));
+          return;
+        }
+        resolve(new Uint8Array(reader.result));
+      };
+      reader.readAsArrayBuffer(downloaded.blob);
+    });
+    expect(Array.from(downloadedBytes)).toEqual(Array.from(data));
+    await rig.engine.dispose();
+  });
+
+  it("matches independent SHA-256 vectors without requiring WebCrypto", async () => {
+    const hexadecimal = (value: Uint8Array) =>
+      [...value].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    expect(hexadecimal(await sha256Bytes(new Uint8Array()))).toBe(
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    );
+    expect(hexadecimal(await sha256Bytes(new TextEncoder().encode("abc")))).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+    expect(hexadecimal(sha256Portable(new TextEncoder().encode("abc")))).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 
   it("filters destination and VLAN mismatches without delivery", async () => {

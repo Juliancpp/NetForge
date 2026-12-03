@@ -3,11 +3,17 @@ import {
   FrameType,
   buildAckFrame,
   decodeControl,
+  encodeFileChunkPayload,
+  encodeFileEndPayload,
+  encodeFileStartPayload,
   encodeControl,
   encodeFrame,
   generateUuid,
   isUint8Array,
+  macToBytes,
+  macToText,
   type ControlMessage,
+  type NfpFrame,
 } from "../nfp";
 import {
   WEB_SOCKET_CLOSED,
@@ -29,12 +35,14 @@ import {
 } from "./receiver";
 import { StopAndWaitController } from "./reliability";
 import { clearSession, createSessionState } from "./session";
+import { sha256Bytes } from "./sha256";
 import { buildTelemetryText } from "./telemetry";
 import {
   BrowserAgentConnectionState,
   type BrowserAgentConfig,
   type BrowserAgentEvent,
   type BrowserAgentIdentity,
+  type BrowserFileTransfer,
   type BrowserAgentPeer,
   type BrowserPeerDiscoveryState,
   type BrowserAgentSession,
@@ -63,6 +71,24 @@ export interface ConnectOptions {
 }
 
 const textEncoder = new TextEncoder();
+const BROWSER_FILE_CHUNK_BYTES = 1200;
+export const BROWSER_FILE_SIZE_LIMIT = 5 * 1024 * 1024;
+const BROWSER_FILE_MEMORY_LIMIT = 20 * 1024 * 1024;
+const BROWSER_FILE_HISTORY_LIMIT = 50;
+const BROWSER_MAX_ACTIVE_INCOMING_FILES = 2;
+
+interface IncomingBrowserFile {
+  filename: string;
+  peerMac: string;
+  totalBytes: number;
+  totalChunks: number;
+  digest: Uint8Array;
+  chunks: Map<number, Uint8Array>;
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.length === right.length && left.every((byte, index) => byte === right[index]);
+}
 
 export class BrowserAgentEngine {
   readonly #config: ResolvedBrowserAgentConfig;
@@ -75,6 +101,14 @@ export class BrowserAgentEngine {
   readonly #events: BrowserAgentEvent[] = [];
   readonly #transmissions: BrowserTransmission[] = [];
   readonly #messages: ReceivedBrowserMessage[] = [];
+  readonly #fileTransfers: BrowserFileTransfer[] = [];
+  readonly #incomingFiles = new Map<string, IncomingBrowserFile>();
+  readonly #completedFileData = new Map<string, Uint8Array>();
+  readonly #completedFileOrder: string[] = [];
+  readonly #terminalWaiters = new Map<
+    string,
+    (transmission: BrowserTransmission) => void
+  >();
   readonly #processInstanceId = generateUuid();
 
   #socket: BrowserWebSocketLike | null = null;
@@ -106,6 +140,7 @@ export class BrowserAgentEngine {
   #rejectConnect: ((error: unknown) => void) | null = null;
   #visibilityHandler: (() => void) | null = null;
   #pageHideHandler: (() => void) | null = null;
+  #fileSendActive = false;
 
   constructor(
     readonly identity: BrowserAgentIdentity,
@@ -228,7 +263,7 @@ export class BrowserAgentEngine {
 
   sendMessage(destinationMac: string, content: string): BrowserTransmission {
     this.#assertConnected();
-    if (this.#reliability.pending())
+    if (this.#reliability.pending() || this.#fileSendActive)
       throw new BrowserAgentBusyError(
         "Stop-and-Wait already has one pending transmission",
       );
@@ -264,7 +299,114 @@ export class BrowserAgentEngine {
       destinationMac: peer.virtualMac,
       frame,
       raw: wire,
+      applicationLabel: content,
     });
+  }
+
+  async sendFile(destinationMac: string, file: File): Promise<string> {
+    this.#assertConnected();
+    if (this.#reliability.pending() || this.#fileSendActive)
+      throw new BrowserAgentBusyError("another reliable transmission is active");
+    if (file.size > BROWSER_FILE_SIZE_LIMIT)
+      throw new BrowserAgentError("file exceeds the 5 MiB Browser Agent limit");
+    if (!file.name || file.name.includes("/") || file.name.includes("\\"))
+      throw new BrowserAgentError("file name is not valid");
+    const peer = this.#resolvePeer(destinationMac);
+    const transferId = generateUuid();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const digest = await sha256Bytes(bytes);
+    if (this.#reliability.pending() || this.#fileSendActive)
+      throw new BrowserAgentBusyError("another reliable transmission is active");
+    this.#fileSendActive = true;
+    const totalChunks = Math.ceil(bytes.length / BROWSER_FILE_CHUNK_BYTES);
+    const createdWallClockAt = Date.now();
+    this.#prependFileTransfer({
+      transferId,
+      direction: "outgoing",
+      peerMac: peer.virtualMac,
+      filename: file.name,
+      totalBytes: bytes.length,
+      totalChunks,
+      completedChunks: 0,
+      progress: 0,
+      status: "PREPARING",
+      retransmissions: 0,
+      error: null,
+      createdWallClockAt,
+      downloadAvailable: false,
+    });
+    this.#emit("FILE_TRANSFER_PREPARING", { transferId, filename: file.name });
+    try {
+      this.#updateFileTransfer(transferId, { status: "SENDING" });
+      const startTerminal = await this.#sendReliableFileFrame(
+        peer,
+        FrameType.FILE_START,
+        encodeFileStartPayload({
+          transferId,
+          filename: file.name,
+          totalSize: BigInt(bytes.length),
+          chunkSize: BROWSER_FILE_CHUNK_BYTES,
+          totalChunks,
+          sha256Digest: digest,
+        }),
+        file.name,
+      );
+      let retransmissions = startTerminal.retryCount;
+      for (let index = 0; index < totalChunks; index += 1) {
+        const terminal = await this.#sendReliableFileFrame(
+          peer,
+          FrameType.FILE_CHUNK,
+          encodeFileChunkPayload({
+            transferId,
+            chunkIndex: index,
+            data: bytes.slice(
+              index * BROWSER_FILE_CHUNK_BYTES,
+              (index + 1) * BROWSER_FILE_CHUNK_BYTES,
+            ),
+          }),
+          file.name,
+        );
+        retransmissions += terminal.retryCount;
+        this.#updateFileTransfer(transferId, {
+          completedChunks: index + 1,
+          progress: totalChunks === 0 ? 100 : ((index + 1) / totalChunks) * 100,
+          retransmissions,
+        });
+      }
+      const terminal = await this.#sendReliableFileFrame(
+        peer,
+        FrameType.FILE_END,
+        encodeFileEndPayload({
+          transferId,
+          totalSize: BigInt(bytes.length),
+          totalChunks,
+          sha256Digest: digest,
+        }),
+        file.name,
+      );
+      this.#updateFileTransfer(transferId, {
+        status: "COMPLETED",
+        progress: 100,
+        retransmissions: retransmissions + terminal.retryCount,
+      });
+      this.#emit("FILE_TRANSFER_COMPLETED", { transferId, filename: file.name });
+      return transferId;
+    } catch (error) {
+      const reason = errorText(error);
+      this.#updateFileTransfer(transferId, { status: "FAILED", error: reason });
+      this.#emit("FILE_TRANSFER_FAILED", { transferId, error: reason });
+      throw error;
+    } finally {
+      this.#fileSendActive = false;
+    }
+  }
+
+  downloadFile(transferId: string): { blob: Blob; filename: string } {
+    const transfer = this.#fileTransfers.find((item) => item.transferId === transferId);
+    const bytes = this.#completedFileData.get(transferId);
+    if (!transfer || transfer.direction !== "incoming" || !bytes)
+      throw new BrowserAgentError("received file is not available for download");
+    return { blob: new Blob([Uint8Array.from(bytes).buffer]), filename: transfer.filename };
   }
 
   getSnapshot(): BrowserAgentSnapshot {
@@ -288,6 +430,9 @@ export class BrowserAgentEngine {
       ),
       receivedMessages: this.#messages.map((message) =>
         Object.freeze({ ...message, payload: message.payload.slice() }),
+      ),
+      fileTransfers: this.#fileTransfers.map((transfer) =>
+        Object.freeze({ ...transfer }),
       ),
       metrics: this.#metrics.snapshot(),
       events: this.#events.map((event) => Object.freeze({ ...event })),
@@ -314,6 +459,9 @@ export class BrowserAgentEngine {
     this.#reliability.dispose();
     this.#removeLifecycleListeners();
     this.#subscribers.clear();
+    this.#incomingFiles.clear();
+    this.#completedFileData.clear();
+    this.#completedFileOrder.length = 0;
   }
 
   #openSocket(reconnecting: boolean): void {
@@ -754,11 +902,18 @@ export class BrowserAgentEngine {
       }
       return;
     }
-    if (result.kind === "unsupported_file") {
-      this.#metrics.increment("filtered_frames");
-      this.#emit("UNSUPPORTED_FILE_FRAME", {
-        frameType: FrameType[result.frame.frameType],
-      });
+    if (result.kind === "file") {
+      if (result.duplicate) {
+        this.#metrics.increment("duplicate_frames");
+      } else {
+        if (!this.#acceptIncomingFile(result)) return;
+        this.#metrics.increment(
+          "payload_bytes_received",
+          result.frame.payload.length,
+        );
+      }
+      this.#metrics.increment("nfp_bytes_received", result.frame.payload.length + 28);
+      this.#sendAck(result);
       return;
     }
     if (result.duplicate) {
@@ -789,7 +944,7 @@ export class BrowserAgentEngine {
     this.#sendAck(result);
   }
 
-  #sendAck(result: Extract<ReceiverResult, { kind: "data" }>): void {
+  #sendAck(result: Extract<ReceiverResult, { kind: "data" | "file" }>): void {
     try {
       const ack = buildAckFrame(result.frame, result.originSessionId);
       this.#sendBinary(encodeFrame(ack));
@@ -800,6 +955,237 @@ export class BrowserAgentEngine {
       this.#loseCurrentConnection(
         `ACK transport write failed: ${errorText(error)}`,
       );
+    }
+  }
+
+  #resolvePeer(destinationMac: string): BrowserAgentPeer {
+    const session = this.#sessionState.session!;
+    const peer = this.#peers.find(
+      (candidate) =>
+        candidate.virtualMac.toUpperCase() === destinationMac.toUpperCase(),
+    );
+    if (!peer || peer.status !== "online")
+      throw new BrowserAgentError("destination is not an online discovered peer");
+    if (peer.vlanId !== session.vlanId)
+      throw new BrowserAgentError("destination belongs to an incompatible VLAN");
+    return peer;
+  }
+
+  async #sendReliableFileFrame(
+    peer: BrowserAgentPeer,
+    frameType: FrameType,
+    payload: Uint8Array,
+    applicationLabel: string,
+  ): Promise<BrowserTransmission> {
+    this.#assertConnected();
+    if (this.#reliability.pending())
+      throw new BrowserAgentBusyError("Stop-and-Wait already has one pending transmission");
+    const session = this.#sessionState.session!;
+    const frame: NfpFrame = {
+      sourceMac: macToBytes(this.identity.virtualMac),
+      destinationMac: macToBytes(peer.virtualMac),
+      vlanId: session.vlanId,
+      sequenceNumber: this.#allocateSequence(),
+      frameType,
+      payload,
+    };
+    const transmissionId = generateUuid();
+    const completion = new Promise<BrowserTransmission>((resolve) => {
+      this.#terminalWaiters.set(transmissionId, resolve);
+    });
+    this.#metrics.increment("original_transmissions");
+    this.#metrics.increment("payload_bytes_transmitted", payload.length);
+    try {
+      this.#reliability.begin({
+        transmissionId,
+        originSessionId: session.sessionId,
+        destinationSessionId: peer.sessionId,
+        sourceMac: this.identity.virtualMac,
+        destinationMac: peer.virtualMac,
+        frame,
+        raw: encodeFrame(frame),
+        applicationLabel,
+      });
+    } catch (error) {
+      this.#terminalWaiters.delete(transmissionId);
+      throw error;
+    }
+    const terminal = await completion;
+    if (terminal.state !== "DELIVERED")
+      throw new BrowserAgentError(
+        terminal.completionReason ?? "file frame delivery failed",
+      );
+    return terminal;
+  }
+
+  #acceptIncomingFile(result: Extract<ReceiverResult, { kind: "file" }>): boolean {
+    const peerMac = macToText(result.frame.sourceMac);
+    const payload = result.payload;
+    if ("filename" in payload) {
+      const totalBytes = Number(payload.totalSize);
+      if (totalBytes > BROWSER_FILE_SIZE_LIMIT) {
+        this.#emit("FILE_TRANSFER_REJECTED", {
+          transferId: payload.transferId,
+          reason: "file exceeds Browser Agent limit",
+        });
+        return false;
+      }
+      this.#incomingFiles.set(payload.transferId, {
+        filename: payload.filename,
+        peerMac,
+        totalBytes,
+        totalChunks: payload.totalChunks,
+        digest: payload.sha256Digest.slice(),
+        chunks: new Map(),
+      });
+      if (this.#incomingFiles.size >= BROWSER_MAX_ACTIVE_INCOMING_FILES) {
+        this.#emit("FILE_TRANSFER_REJECTED", {
+          transferId: payload.transferId,
+          reason: "too many simultaneous incoming files",
+        });
+        return false;
+      }
+      this.#prependFileTransfer({
+        transferId: payload.transferId,
+        direction: "incoming",
+        peerMac,
+        filename: payload.filename,
+        totalBytes,
+        totalChunks: payload.totalChunks,
+        completedChunks: 0,
+        progress: 0,
+        status: "RECEIVING",
+        retransmissions: 0,
+        error: null,
+        createdWallClockAt: Date.now(),
+        downloadAvailable: false,
+      });
+      this.#emit("FILE_TRANSFER_RECEIVING", {
+        transferId: payload.transferId,
+        filename: payload.filename,
+      });
+      return true;
+    }
+    const incoming = this.#incomingFiles.get(payload.transferId);
+    if (!incoming) {
+      this.#emit("FILE_TRANSFER_REJECTED", {
+        transferId: payload.transferId,
+        reason: "FILE_START was not received",
+      });
+      return false;
+    }
+    if ("data" in payload) {
+      if (payload.chunkIndex >= incoming.totalChunks) return false;
+      incoming.chunks.set(payload.chunkIndex, payload.data.slice());
+      const completedChunks = incoming.chunks.size;
+      this.#updateFileTransfer(payload.transferId, {
+        completedChunks,
+        progress:
+          incoming.totalChunks === 0
+            ? 100
+            : (completedChunks / incoming.totalChunks) * 100,
+      });
+      this.#emit("FILE_CHUNK_RECEIVED", {
+        transferId: payload.transferId,
+        chunkIndex: payload.chunkIndex,
+      });
+      return true;
+    }
+    if (
+      Number(payload.totalSize) !== incoming.totalBytes ||
+      payload.totalChunks !== incoming.totalChunks ||
+      !sameBytes(payload.sha256Digest, incoming.digest) ||
+      incoming.chunks.size !== incoming.totalChunks
+    ) {
+      this.#failIncomingFile(payload.transferId, "file metadata or chunks are incomplete");
+      return false;
+    }
+    const bytes = new Uint8Array(incoming.totalBytes);
+    let offset = 0;
+    for (let index = 0; index < incoming.totalChunks; index += 1) {
+      const chunk = incoming.chunks.get(index);
+      if (!chunk) {
+        this.#failIncomingFile(payload.transferId, `missing chunk ${index}`);
+        return false;
+      }
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    if (offset !== incoming.totalBytes) {
+      this.#failIncomingFile(payload.transferId, "reassembled size does not match metadata");
+      return false;
+    }
+    this.#updateFileTransfer(payload.transferId, { status: "VERIFYING", progress: 100 });
+    void sha256Bytes(bytes).then(
+      (digest) => {
+        if (!sameBytes(digest, incoming.digest)) {
+          this.#failIncomingFile(payload.transferId, "SHA-256 integrity check failed");
+          return;
+        }
+        this.#storeCompletedFile(payload.transferId, bytes);
+        this.#incomingFiles.delete(payload.transferId);
+        this.#updateFileTransfer(payload.transferId, {
+          status: "COMPLETED",
+          downloadAvailable: true,
+        });
+        this.#emit("FILE_TRANSFER_COMPLETED", {
+          transferId: payload.transferId,
+          filename: incoming.filename,
+        });
+      },
+      (error) => this.#failIncomingFile(payload.transferId, errorText(error)),
+    );
+    return true;
+  }
+
+  #failIncomingFile(transferId: string, error: string): void {
+    this.#incomingFiles.delete(transferId);
+    this.#updateFileTransfer(transferId, { status: "FAILED", error });
+    this.#emit("FILE_TRANSFER_FAILED", { transferId, error });
+  }
+
+  #updateFileTransfer(
+    transferId: string,
+    patch: Partial<BrowserFileTransfer>,
+  ): void {
+    const index = this.#fileTransfers.findIndex(
+      (transfer) => transfer.transferId === transferId,
+    );
+    if (index < 0) return;
+    this.#fileTransfers[index] = { ...this.#fileTransfers[index]!, ...patch };
+    this.#emit("FILE_TRANSFER_PROGRESS", {
+      transferId,
+      status: this.#fileTransfers[index]!.status,
+      progress: this.#fileTransfers[index]!.progress,
+    });
+  }
+
+  #prependFileTransfer(transfer: BrowserFileTransfer): void {
+    this.#fileTransfers.unshift(transfer);
+    while (this.#fileTransfers.length > BROWSER_FILE_HISTORY_LIMIT) {
+      const removed = this.#fileTransfers.pop();
+      if (!removed) break;
+      this.#completedFileData.delete(removed.transferId);
+      const orderIndex = this.#completedFileOrder.indexOf(removed.transferId);
+      if (orderIndex >= 0) this.#completedFileOrder.splice(orderIndex, 1);
+    }
+  }
+
+  #storeCompletedFile(transferId: string, bytes: Uint8Array): void {
+    this.#completedFileData.set(transferId, bytes);
+    this.#completedFileOrder.push(transferId);
+    let retainedBytes = [...this.#completedFileData.values()].reduce(
+      (total, value) => total + value.byteLength,
+      0,
+    );
+    while (retainedBytes > BROWSER_FILE_MEMORY_LIMIT) {
+      const oldest = this.#completedFileOrder.shift();
+      if (!oldest) break;
+      const removed = this.#completedFileData.get(oldest);
+      if (!removed) continue;
+      this.#completedFileData.delete(oldest);
+      retainedBytes -= removed.byteLength;
+      this.#updateFileTransfer(oldest, { downloadAvailable: false });
     }
   }
 
@@ -834,6 +1220,11 @@ export class BrowserAgentEngine {
         reason: transmission.completionReason,
       },
     );
+    const waiter = this.#terminalWaiters.get(transmission.transmissionId);
+    if (waiter) {
+      this.#terminalWaiters.delete(transmission.transmissionId);
+      waiter(transmission);
+    }
   }
 
   #scheduleHeartbeat(generation: number, intervalMs: number): void {
@@ -888,6 +1279,7 @@ export class BrowserAgentEngine {
               reportSequence: this.#telemetrySequence,
               metrics: this.#metrics.snapshot(),
               transmissions: this.#transmissions,
+              fileTransfers: this.#fileTransfers,
               transmissionLimit: this.#config.telemetryTransmissionLimit,
             }),
           );
@@ -986,6 +1378,9 @@ export class BrowserAgentEngine {
     this.#discovery.stop();
     this.#peerDiscoveryState = "IDLE";
     this.#reliability.fail(reason);
+    for (const transferId of [...this.#incomingFiles.keys()]) {
+      this.#failIncomingFile(transferId, reason);
+    }
     this.#receiver.clearSession();
     this.#peers = [];
     this.#handshakeRequestId = null;

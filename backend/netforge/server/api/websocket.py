@@ -216,6 +216,31 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         node_id=record.node_id,
                         details={"report_sequence": control.report_sequence},
                     )
+                    for transfer in record.changed_transfers:
+                        category = (
+                            "FILE_TRANSFER_COMPLETED"
+                            if transfer.status == "COMPLETED"
+                            else "FILE_TRANSFER_FAILED"
+                            if transfer.status in {"FAILED", "CANCELLED"}
+                            else "FILE_TRANSFER_PROGRESS"
+                        )
+                        state.events.emit(
+                            category,
+                            "Agent reported file transfer state",
+                            session_id=record.session_id,
+                            node_id=record.node_id,
+                            details={
+                                "transfer_id": str(transfer.transfer_id),
+                                "direction": transfer.direction,
+                                "status": transfer.status,
+                                "total_bytes": transfer.total_bytes,
+                                "confirmed_bytes": transfer.confirmed_bytes,
+                                "total_chunks": transfer.total_chunks,
+                                "completed_chunks": transfer.completed_chunks,
+                                "retransmissions": transfer.retransmissions,
+                                "integrity_verified": transfer.integrity_verified,
+                            },
+                        )
                     state.persistence.telemetry(record)
                     continue
                 if isinstance(control, Control):

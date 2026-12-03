@@ -4,6 +4,10 @@ const nullableString = z.string().nullable();
 const nullableNumber = z.number().nullable();
 const details = z.record(z.string(), z.unknown());
 
+export const AdminSessionResponseSchema = z.object({
+  authenticated: z.literal(true),
+});
+
 export const PersistenceHealthSchema = z.object({
   enabled: z.boolean(),
   available: z.boolean(),

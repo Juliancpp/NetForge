@@ -170,6 +170,8 @@ async def connection_ui_state(browser: Browser):
             connectDisabled: connect?.disabled ?? null,
             disconnectPresent: Boolean(disconnect),
             disconnectDisabled: disconnect?.disabled ?? null,
+            nfpState: identity?.dataset.nfpState ?? null,
+            apiState: identity?.dataset.apiState ?? null,
             observedState: identity?.innerText ?? null,
             requests: window.__netforgeConnectionRequests ?? [],
           };
@@ -259,7 +261,7 @@ async def wait_connection_backend(browser: Browser, expected: str):
 
 async def test_connect(browser: Browser):
     await navigate(browser, FRONTEND_A, "/agent/connection")
-    await browser.wait_text("Observed state")
+    await browser.wait_text("Estado observado")
     first = snapshot(AGENT_A)["session_id"]
     assert first is not None
     await wait_connection_ui(
@@ -269,7 +271,7 @@ async def test_connect(browser: Browser):
             state["disconnectPresent"]
             and not state["disconnectDisabled"]
             and state["observedState"] is not None
-            and "NFP connected" in state["observedState"]
+            and state["nfpState"] == "connected"
             and first in state["observedState"]
         ),
     )
@@ -283,7 +285,7 @@ async def test_connect(browser: Browser):
             state["connectPresent"]
             and not state["connectDisabled"]
             and state["observedState"] is not None
-            and "NFP disconnected" in state["observedState"]
+            and state["nfpState"] == "disconnected"
             and any(
                 request.get("status") == 200
                 and request.get("method") == "POST"
@@ -306,7 +308,7 @@ async def test_connect(browser: Browser):
         "a reconnected session with a new UUID",
         lambda state: (
             state["observedState"] is not None
-            and "NFP connected" in state["observedState"]
+            and state["nfpState"] == "connected"
             and second in state["observedState"]
             and any(
                 request.get("status") == 200
@@ -327,7 +329,7 @@ async def test_connect(browser: Browser):
 
 async def send_ui(browser: Browser, base: str, destination: str, content: str):
     await navigate(browser, base, "/agent/messages")
-    await browser.wait_text("Reliable DATA messages")
+    await browser.wait_text("Mensajes DATA confiables")
 
     async def form_state():
         return await evaluate(
@@ -503,7 +505,7 @@ async def test_messages(browser: Browser):
         if m["payload_text"] == "F09-C exactly once after ACK drop"
     ]
     assert len(messages) == before_deliveries + 1
-    await browser.wait_text("retries 1")
+    await browser.wait_text("reintentos 1")
     await browser.screenshot("f09-c-bidirectional-messages.png")
     print("PASS test_agent_ui_bidirectional_messages_and_arq_states")
 
@@ -512,7 +514,7 @@ async def test_transfer(browser: Browser):
     condition(150)
     mac_b = node("f09-agent-b")["virtual_mac"]
     await navigate(browser, FRONTEND_A, "/agent/transfers")
-    await browser.wait_text("Send a file")
+    await browser.wait_text("Enviar un archivo")
     await set_control(browser, "transfer-destination", mac_b)
     await set_file(browser, "transfer-file", UPLOAD)
     await click(browser, "transfer-upload")
@@ -526,7 +528,7 @@ async def test_transfer(browser: Browser):
     )
     await navigate(browser, FRONTEND_B, "/agent/transfers")
     text = await browser.wait_text(UPLOAD.name)
-    assert "incoming · COMPLETED" in text
+    assert "Entrante · Completado (COMPLETED)" in text
     transfer = next(
         t
         for t in request_json(AGENT_B, "/api/v1/transfers")[1]["transfers"]
@@ -573,12 +575,12 @@ async def test_frames_metrics(browser: Browser):
     await wait_for(lambda: metrics(AGENT_B)["crc_errors"] > before_crc)
     await wait_for(lambda: metrics(AGENT_A)["retransmissions"] > before_retry)
     await navigate(browser, FRONTEND_B, "/agent/frames")
-    text = await browser.wait_text("CRC_ERROR observed")
-    assert "DATA" in text and "ACK" in text and "NFP wire layout" in text
+    text = await browser.wait_text("CRC_ERROR observado")
+    assert "DATA" in text and "ACK" in text and "Estructura binaria NFP" in text
     await navigate(browser, FRONTEND_A, "/agent/metrics")
-    text = await browser.wait_text("Reliability counters")
+    text = await browser.wait_text("Contadores de confiabilidad ARQ")
     assert (
-        "Retransmissions" in text and str(metrics(AGENT_A)["retransmissions"]) in text
+        "Retransmisiones" in text and str(metrics(AGENT_A)["retransmissions"]) in text
     )
     await browser.screenshot("f09-c-frame-metrics-fault.png")
     print(
@@ -600,7 +602,7 @@ async def test_errors(browser: Browser):
         )
     )
     await send_ui(browser, FRONTEND_A, mac_b, "must be rejected while busy")
-    await browser.wait_text("Backend returned HTTP 409")
+    await browser.wait_text("El backend respondió con HTTP 409")
     await wait_for(
         lambda: all(
             t["status"] in {"COMPLETED", "FAILED", "CANCELLED"}
@@ -618,17 +620,17 @@ async def test_errors(browser: Browser):
     )
     assert assign_vlan("f09-agent-b", 10)[0] == 200
     request_json(AGENT_A, "/api/v1/disconnect", "POST", {})
-    await browser.wait_text("NFP disconnected")
+    await browser.wait_text("NFP: desconectado")
     agent_pid = int(os.environ["NETFORGE_F09_AGENT_A_PID"])
     os.kill(agent_pid, signal.SIGSTOP)
     try:
-        await browser.wait_text("Agent API error", timeout=12)
-        assert "DEMO MODE" not in await browser.text()
+        await browser.wait_text("API Agent: error", timeout=12)
+        assert "MODO DEMO" not in await browser.text()
     finally:
         os.kill(agent_pid, signal.SIGCONT)
-    await browser.wait_text("API connected", timeout=12)
+    await browser.wait_text("API Agent: conectado", timeout=12)
     request_json(AGENT_A, "/api/v1/connect", "POST", {})
-    await browser.wait_text("NFP connected", timeout=12)
+    await browser.wait_text("NFP: conectado", timeout=12)
     await browser.screenshot("f09-c-errors-recovery.png")
     print("PASS test_agent_ui_handles_busy_vlan_and_backend_errors")
 

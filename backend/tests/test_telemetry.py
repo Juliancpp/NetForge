@@ -115,7 +115,10 @@ async def test_remote_crc_and_retransmission_telemetry_are_correlated(telemetry_
         server, "node-a", lambda item: item["metrics"]["retransmissions"] == 1
     )
     receiver_report = await report_for(
-        server, "node-b", lambda item: item["metrics"]["crc_errors"] == 1
+        server,
+        "node-b",
+        lambda item: item["metrics"]["crc_errors"] == 1
+        and item["metrics"]["received_application_messages"] == 1,
     )
     assert sender_report["transmissions"][0]["state"] == "delivered"
     assert sender_report["transmissions"][0]["retry_count"] == 1

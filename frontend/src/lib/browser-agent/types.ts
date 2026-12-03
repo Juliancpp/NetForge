@@ -41,6 +41,7 @@ export interface ReceivedBrowserMessage {
   readonly vlanId: number;
   readonly sequenceNumber: number;
   readonly receivedAt: number;
+  readonly receivedWallClockAt: number;
   readonly payload: Uint8Array;
   readonly text: string | null;
 }
@@ -56,12 +57,38 @@ export interface BrowserTransmission {
   readonly frameType: FrameType;
   readonly payloadBytes: number;
   readonly createdAt: number;
+  readonly createdWallClockAt: number;
+  readonly applicationLabel: string | null;
   readonly attemptCount: number;
   readonly retryCount: number;
   readonly state: TransmissionState;
   readonly completionReason: string | null;
   readonly rttMs: number | null;
   readonly deliveryDurationMs: number | null;
+}
+
+export type BrowserFileTransferStatus =
+  | "PREPARING"
+  | "SENDING"
+  | "RECEIVING"
+  | "VERIFYING"
+  | "COMPLETED"
+  | "FAILED";
+
+export interface BrowserFileTransfer {
+  readonly transferId: string;
+  readonly direction: "outgoing" | "incoming";
+  readonly peerMac: string;
+  readonly filename: string;
+  readonly totalBytes: number;
+  readonly totalChunks: number;
+  readonly completedChunks: number;
+  readonly progress: number;
+  readonly status: BrowserFileTransferStatus;
+  readonly retransmissions: number;
+  readonly error: string | null;
+  readonly createdWallClockAt: number;
+  readonly downloadAvailable: boolean;
 }
 
 export interface BrowserAgentMetricsSnapshot {
@@ -122,6 +149,7 @@ export interface BrowserAgentSnapshot {
   readonly pendingTransmission: BrowserTransmission | null;
   readonly transmissions: readonly BrowserTransmission[];
   readonly receivedMessages: readonly ReceivedBrowserMessage[];
+  readonly fileTransfers: readonly BrowserFileTransfer[];
   readonly metrics: BrowserAgentMetricsSnapshot;
   readonly events: readonly BrowserAgentEvent[];
   readonly lastError: string | null;

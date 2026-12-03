@@ -10,7 +10,7 @@ from enum import StrEnum
 from time import monotonic
 from uuid import UUID
 
-from netforge.protocol import Telemetry
+from netforge.protocol import Telemetry, TransferTelemetry
 from netforge.protocol.addressing import mac_to_text
 
 from .models import RegisteredNode
@@ -36,6 +36,7 @@ class TelemetryRecord:
     received_monotonic: float
     received_at: str
     report: Telemetry
+    changed_transfers: tuple[TransferTelemetry, ...]
 
 
 class TelemetryRegistry:
@@ -75,6 +76,19 @@ class TelemetryRegistry:
             previous = self._records.get(socket_session_id)
             if previous and report.report_sequence <= previous.report.report_sequence:
                 raise TelemetryError("telemetry report sequence is stale or duplicated")
+            previous_transfers = (
+                {str(item.transfer_id): item for item in previous.report.transfers}
+                if previous
+                else {}
+            )
+            changed_transfers = tuple(
+                item
+                for item in report.transfers
+                if (prior := previous_transfers.get(str(item.transfer_id))) is None
+                or prior.status != item.status
+                or prior.completed_chunks != item.completed_chunks
+                or prior.confirmed_bytes != item.confirmed_bytes
+            )
             record = TelemetryRecord(
                 node_id=node.node_id,
                 virtual_mac=mac_to_text(node.virtual_mac),
@@ -83,6 +97,7 @@ class TelemetryRegistry:
                 received_monotonic=monotonic(),
                 received_at=datetime.now(UTC).isoformat(),
                 report=report,
+                changed_transfers=changed_transfers,
             )
             self._records[socket_session_id] = record
             self._records.move_to_end(socket_session_id)

@@ -28,8 +28,8 @@ function AgentSection() {
     default:
       return (
         <PendingScreen
-          title="Unavailable section"
-          description="This route is not part of the current agent workspace."
+          title="Sección no disponible"
+          description="Esta ruta no forma parte del espacio de trabajo actual del agente."
           icon="settings"
         />
       );

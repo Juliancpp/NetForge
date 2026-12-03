@@ -12,7 +12,7 @@ export class ApiError extends Error {
 
 export class ApiContractError extends ApiError {
   constructor(url: string, cause: unknown) {
-    super("The backend returned an unexpected response.", url, null, cause);
+    super("El backend devolvió una respuesta con formato inesperado.", url, null, cause);
     this.name = "ApiContractError";
   }
 }

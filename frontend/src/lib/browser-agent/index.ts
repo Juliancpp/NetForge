@@ -7,5 +7,6 @@ export * from "./metrics";
 export * from "./receiver";
 export * from "./reliability";
 export * from "./session";
+export * from "./sha256";
 export * from "./telemetry";
 export * from "./types";

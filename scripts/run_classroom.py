@@ -31,6 +31,19 @@ def arguments() -> argparse.Namespace:
     parser.add_argument("--max-sessions", type=int, default=64)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--ap-name", default="Laboratory AP (administrator declared)")
+    default_http_logs = os.environ.get("NETFORGE_HTTP_LOGS", "quiet").strip().lower()
+    if default_http_logs not in {"quiet", "full", "errors-only"}:
+        default_http_logs = "quiet"
+    parser.add_argument(
+        "--http-logs",
+        choices=("quiet", "full", "errors-only"),
+        default=default_http_logs,
+        help=(
+            "quiet hides routine 200/304 GET polling logs while keeping errors, "
+            "mutations, startup/shutdown, and NFP logs; full enables all HTTP access logs; "
+            "errors-only keeps HTTP 4xx/5xx access logs."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -111,6 +124,7 @@ def main() -> int:
             "NETFORGE_CLASSROOM_ALLOWED_ORIGINS": ",".join(allowed_origins),
             "NETFORGE_CLASSROOM_DATA_DIR": str(config.data_dir.resolve()),
             "NETFORGE_CLASSROOM_MAX_SESSIONS": str(config.max_sessions),
+            "NETFORGE_HTTP_LOGS": config.http_logs,
             "VITE_NETFORGE_SERVER_REST_URL": server_rest,
             "VITE_NETFORGE_SERVER_NFP_URL": f"ws://{lan_address}:{server_port}/ws",
             "VITE_NETFORGE_CLASSROOM_JOIN_URL": f"{frontend_origin}/join",
@@ -123,14 +137,15 @@ def main() -> int:
             [
                 sys.executable,
                 "-m",
-                "uvicorn",
-                "scripts.classroom_apps:server_app",
+                "scripts.classroom_apps",
                 "--host",
                 config.bind_address,
                 "--port",
                 str(server_port),
                 "--ws-max-size",
                 str(256 * 1024),
+                "--http-logs",
+                config.http_logs,
             ],
             ROOT,
         ),
@@ -170,6 +185,7 @@ def main() -> int:
         print(f"Allowed Origins: {', '.join(allowed_origins)}")
         print(f"Admission code: {admission_code}")
         print(f"Private admin token file: {token_file}")
+        print(f"HTTP access logs: {config.http_logs} (use --http-logs full for verbose HTTP logs)")
         print("Press Ctrl+C to stop both processes.")
         while all(process.poll() is None for process in processes):
             time.sleep(1)

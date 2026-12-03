@@ -1,11 +1,17 @@
 import {
   FrameType,
+  decodeFileChunkPayload,
+  decodeFileEndPayload,
+  decodeFileStartPayload,
   decodeAckPayload,
   decodeForwardingEnvelope,
   decodeFrame,
   macToBytes,
   macToText,
   type DecodedNfpFrame,
+  type FileChunkPayload,
+  type FileEndPayload,
+  type FileStartPayload,
 } from "../nfp";
 import type { ReceivedBrowserMessage } from "./types";
 
@@ -30,9 +36,11 @@ export type ReceiverResult =
       duplicate: boolean;
     }
   | {
-      kind: "unsupported_file";
+      kind: "file";
       frame: DecodedNfpFrame;
       originSessionId: string;
+      duplicate: boolean;
+      payload: FileStartPayload | FileChunkPayload | FileEndPayload;
     };
 
 class BoundedDeduplicationCache {
@@ -102,17 +110,6 @@ export class BrowserFrameReceiver {
         originSessionId: envelope.originSessionId,
       };
     }
-    if (
-      frame.frameType === FrameType.FILE_START ||
-      frame.frameType === FrameType.FILE_CHUNK ||
-      frame.frameType === FrameType.FILE_END
-    )
-      return {
-        kind: "unsupported_file",
-        frame,
-        originSessionId: envelope.originSessionId,
-      };
-
     const sourceMac = macToText(frame.sourceMac);
     const destinationMac = macToText(frame.destinationMac);
     const key = [
@@ -122,6 +119,26 @@ export class BrowserFrameReceiver {
       frame.sequenceNumber,
       frame.frameType,
     ].join("|");
+    if (
+      frame.frameType === FrameType.FILE_START ||
+      frame.frameType === FrameType.FILE_CHUNK ||
+      frame.frameType === FrameType.FILE_END
+    ) {
+      const payload =
+        frame.frameType === FrameType.FILE_START
+          ? decodeFileStartPayload(frame.payload)
+          : frame.frameType === FrameType.FILE_CHUNK
+            ? decodeFileChunkPayload(frame.payload)
+            : decodeFileEndPayload(frame.payload);
+      const firstDelivery = this.#deduplication.remember(key);
+      return {
+        kind: "file",
+        frame,
+        originSessionId: envelope.originSessionId,
+        duplicate: !firstDelivery,
+        payload,
+      };
+    }
     const firstDelivery = this.#deduplication.remember(key);
     return {
       kind: "data",
@@ -137,6 +154,7 @@ export class BrowserFrameReceiver {
             vlanId: frame.vlanId,
             sequenceNumber: frame.sequenceNumber,
             receivedAt,
+            receivedWallClockAt: Date.now(),
             payload: frame.payload.slice(),
             text: decodeText(frame.payload),
           })

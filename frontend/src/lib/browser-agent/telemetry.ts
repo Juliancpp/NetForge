@@ -1,6 +1,7 @@
 import { FrameType, encodeControl, generateUuid } from "../nfp";
 import type {
   BrowserAgentIdentity,
+  BrowserFileTransfer,
   BrowserAgentMetricsSnapshot,
   BrowserAgentSession,
   BrowserTransmission,
@@ -30,6 +31,7 @@ export function buildTelemetryText(input: {
   reportSequence: number;
   metrics: BrowserAgentMetricsSnapshot;
   transmissions: readonly BrowserTransmission[];
+  fileTransfers: readonly BrowserFileTransfer[];
   transmissionLimit: number;
 }): string {
   const metrics = input.metrics;
@@ -37,6 +39,7 @@ export function buildTelemetryText(input: {
     .filter(
       (item) =>
         item.originSessionId === input.session.sessionId &&
+        item.frameType === FrameType.DATA &&
         (item.state === "DELIVERED" || item.state === "FAILED"),
     )
     .slice(-input.transmissionLimit)
@@ -59,6 +62,58 @@ export function buildTelemetryText(input: {
           ? (item.completionReason?.slice(0, 512) ?? null)
           : null,
     }));
+  const transfers = input.fileTransfers.slice(0, 64).map((item) => {
+    const durationMs = Math.max(0, Date.now() - item.createdWallClockAt);
+    const confirmedBytes = Math.min(
+      item.totalBytes,
+      Math.round((item.progress / 100) * item.totalBytes),
+    );
+    const status =
+      item.status === "PREPARING"
+        ? "PENDING"
+        : item.status === "VERIFYING"
+          ? "VERIFYING"
+          : item.status === "COMPLETED"
+            ? "COMPLETED"
+            : item.status === "FAILED"
+              ? "FAILED"
+              : "TRANSFERRING";
+    return {
+      transfer_id: item.transferId,
+      direction: item.direction,
+      source_node: null,
+      source_mac:
+        item.direction === "outgoing"
+          ? input.identity.virtualMac
+          : item.peerMac,
+      destination_node: null,
+      destination_mac:
+        item.direction === "outgoing"
+          ? item.peerMac
+          : input.identity.virtualMac,
+      vlan_id: input.session.vlanId,
+      session_id: input.session.sessionId,
+      total_bytes: item.totalBytes,
+      confirmed_bytes: confirmedBytes,
+      total_chunks: item.totalChunks,
+      completed_chunks: item.completedChunks,
+      status,
+      retransmissions: item.retransmissions,
+      duration_ms: durationMs,
+      goodput_bytes_per_second:
+        item.status === "COMPLETED" && durationMs > 0
+          ? (item.totalBytes * 1000) / durationMs
+          : null,
+      nfp_bytes_per_second: null,
+      integrity_verified:
+        item.status === "COMPLETED" && item.direction === "incoming"
+          ? true
+          : item.status === "FAILED"
+            ? false
+            : null,
+      failure_reason: item.error,
+    } as const;
+  });
   return encodeControl({
     type: "TELEMETRY",
     request_id: generateUuid(),
@@ -96,6 +151,6 @@ export function buildTelemetryText(input: {
       average_delivery_duration_ms: metrics.average_delivery_duration_ms,
     },
     transmissions: terminal,
-    transfers: [],
+    transfers,
   });
 }

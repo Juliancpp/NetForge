@@ -1,40 +1,53 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
   Handle,
   Position,
   ReactFlow,
-  type Edge,
-  type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { Monitor, Server } from "lucide-react";
+import { Monitor, Radio, Server, Wifi } from "lucide-react";
+import { Badge, Details, valueWithUnit } from "@/components/shared/ui";
+import { translateClientType, translateNodeStatus } from "@/lib/i18n/es";
 import { useNetwork } from "@/services/network";
-import type { Agent } from "@/types/network";
-
-type TopologyData = {
-  label: string;
-  kind: "server" | "agent";
-  agent?: Agent;
-  [key: string]: unknown;
-};
-type TopologyNode = Node<TopologyData, "network">;
+import type { Agent, DistributedTelemetryView } from "@/types/network";
+import {
+  buildTopologyGraph,
+  extractLatestFrameActivity,
+  vlanColor,
+  type TopologyFrameActivity,
+  type TopologyNode,
+} from "./topology-model";
 
 function NetworkNode({ data }: NodeProps<TopologyNode>) {
-  const Icon = data.kind === "server" ? Server : Monitor;
   const agent = data.agent;
+  const Icon =
+    data.kind === "ap"
+      ? Wifi
+      : data.kind === "server"
+        ? Server
+        : agent?.clientType === "browser"
+          ? Monitor
+          : Radio;
+  const palette = agent ? vlanColor(agent.vlan) : null;
   return (
     <div
       className={`topo-node ${data.kind}`}
+      style={palette ? { borderColor: palette.stroke } : undefined}
       data-testid={`topology-${data.label}`}
+      title={
+        data.kind === "ap" && data.apName
+          ? `${data.label}: ${data.apName}`
+          : data.label
+      }
     >
       <Handle type="target" position={Position.Top} />
       <div className="node-top">
         <span className="node-icon">
           <Icon />
         </span>
-        {data.label}
+        <span className="truncate">{data.label}</span>
         {agent && (
           <span
             className={`dot ml-auto ${agent.status === "online" ? "text-success" : "text-muted-foreground"}`}
@@ -42,14 +55,33 @@ function NetworkNode({ data }: NodeProps<TopologyNode>) {
         )}
       </div>
       <div className="node-detail">
-        {agent ? agent.mac : "NFP logical switch"}
+        {data.kind === "ap"
+          ? (data.apName ?? "Punto de acceso Wi‑Fi físico")
+          : agent
+            ? agent.mac
+            : `Switch lógico NFP · ${data.stats?.online ?? 0}/${data.stats?.total ?? 0} activos`}
       </div>
-      {agent && (
+      {agent && palette && (
         <div className="node-bottom">
-          <span className={agent.vlan === 20 ? "text-violet" : "text-primary"}>
-            VLAN {agent.vlan}
+          <span className={palette.textClass}>VLAN {agent.vlan}</span>
+          <span className="text-muted-foreground">
+            {translateClientType(agent.clientType)} ·{" "}
+            {translateNodeStatus(agent.status)}
           </span>
-          <span className="text-muted-foreground">{agent.status}</span>
+        </div>
+      )}
+      {data.kind === "server" && data.stats && (
+        <div className="node-bottom">
+          <span className="text-primary">
+            Web: {data.stats.browser} · Python: {data.stats.native}
+          </span>
+          <span className="text-success">{data.stats.total} nodos</span>
+        </div>
+      )}
+      {data.kind === "ap" && (
+        <div className="node-bottom">
+          <span className="text-muted-foreground">Capa física 802.11</span>
+          <span className="text-muted-foreground">Sin conmutación NFP</span>
         </div>
       )}
       <Handle type="source" position={Position.Bottom} />
@@ -59,6 +91,19 @@ function NetworkNode({ data }: NodeProps<TopologyNode>) {
 
 const nodeTypes = { network: NetworkNode };
 
+function matchTelemetry(
+  telemetry: readonly DistributedTelemetryView[],
+  agent: Agent,
+): DistributedTelemetryView | null {
+  return (
+    telemetry.find(
+      (item) =>
+        (agent.sessionId && item.sessionId === agent.sessionId) ||
+        item.nodeId === agent.id,
+    ) ?? null
+  );
+}
+
 export function NetworkTopology({
   large = false,
   onSelect,
@@ -67,78 +112,120 @@ export function NetworkTopology({
   onSelect?: (agent: Agent) => void;
 }) {
   const data = useNetwork();
-  const orderedAgents = useMemo(
-    () =>
-      [...data.agents].sort(
-        (a, b) => a.vlan - b.vlan || a.id.localeCompare(b.id),
-      ),
-    [data.agents],
+  const [selectedKind, setSelectedKind] = useState<
+    "ap" | "server" | "agent" | null
+  >(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [animatedActivity, setAnimatedActivity] =
+    useState<TopologyFrameActivity | null>(null);
+  const lastSeenEventIdRef = useRef<string | null>(null);
+
+  const latestActivity = useMemo(
+    () => extractLatestFrameActivity(data.serverEvents, data.agents),
+    [data.agents, data.serverEvents],
   );
-  const nodes = useMemo<TopologyNode[]>(() => {
-    const vlanColumns = new Map<number, number>();
-    const vlanIds = [...new Set(orderedAgents.map((item) => item.vlan))];
-    return [
-      {
-        id: "netforge-server",
-        type: "network",
-        position: { x: 330, y: 20 },
-        data: { label: "NetForge Server", kind: "server" },
-      },
-      ...orderedAgents.map((agent) => {
-        const column = vlanColumns.get(agent.vlan) ?? 0;
-        vlanColumns.set(agent.vlan, column + 1);
-        return {
-          id: agent.id,
-          type: "network" as const,
-          position: {
-            x: 30 + vlanIds.indexOf(agent.vlan) * 340 + column * 190,
-            y: 270 + column * 25,
-          },
-          data: { label: agent.id, kind: "agent" as const, agent },
-        };
-      }),
-    ];
-  }, [orderedAgents]);
-  const edges = useMemo<Edge[]>(
+
+  // Dispara animación breve únicamente cuando llega un evento real correlacionado nuevo
+  useEffect(() => {
+    if (!latestActivity) {
+      lastSeenEventIdRef.current = null;
+      setAnimatedActivity(null);
+      return;
+    }
+    if (lastSeenEventIdRef.current === latestActivity.eventId) {
+      return;
+    }
+    lastSeenEventIdRef.current = latestActivity.eventId;
+    setAnimatedActivity(latestActivity);
+    const timer = setTimeout(() => {
+      setAnimatedActivity((current) =>
+        current?.eventId === latestActivity.eventId ? null : current,
+      );
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [latestActivity]);
+
+  const apName =
+    import.meta.env["VITE_NETFORGE_CLASSROOM_AP_NAME"] ??
+    "WLAN del laboratorio (AP declarado)";
+
+  const { nodes, edges } = useMemo(
     () =>
-      orderedAgents.map((agent) => {
-        const paused = data.pausedLinks.some(
-          (link) =>
-            (link.source === agent.id || link.source === null) &&
-            (link.destination === agent.id || link.destination === null),
-        );
-        const conditioned = data.networkConditions.some(
-          (condition) =>
-            condition.active &&
-            (condition.source === agent.id ||
-              condition.destination === agent.id),
-        );
-        return {
-          id: `logical-${agent.id}`,
-          source: "netforge-server",
-          target: agent.id,
-          type: "smoothstep",
-          animated: conditioned && !paused,
-          label: paused
-            ? "paused flow"
-            : conditioned
-              ? "conditioned flow"
-              : undefined,
-          style: {
-            stroke: paused
-              ? "var(--warning)"
-              : agent.vlan === 20
-                ? "var(--violet)"
-                : "var(--primary)",
-            strokeWidth: 1.5,
-            strokeDasharray: paused ? "6 5" : undefined,
-          },
-        };
+      buildTopologyGraph({
+        agents: data.agents,
+        pausedLinks: data.pausedLinks,
+        networkConditions: data.networkConditions,
+        apName,
+        activeActivity: animatedActivity,
       }),
-    [data.networkConditions, data.pausedLinks, orderedAgents],
+    [
+      animatedActivity,
+      apName,
+      data.agents,
+      data.networkConditions,
+      data.pausedLinks,
+    ],
   );
+
+  const deviceSummary = useMemo(() => {
+    const total = data.agents.length;
+    const online = data.agents.filter((a) => a.status === "online").length;
+    const browser = data.agents.filter((a) => a.clientType === "browser").length;
+    const native = data.agents.filter((a) => a.clientType === "native").length;
+    const vlans = [...new Set(data.agents.map((a) => a.vlan))].sort(
+      (a, b) => a - b,
+    );
+    return { total, online, browser, native, vlans };
+  }, [data.agents]);
+
+  const inspectedAgent = useMemo(
+    () =>
+      selectedAgentId
+        ? data.agents.find((item) => item.id === selectedAgentId) ?? null
+        : null,
+    [data.agents, selectedAgentId],
+  );
+  const inspectedTelemetry = inspectedAgent
+    ? matchTelemetry(data.distributedTelemetry, inspectedAgent)
+    : null;
+
   return (
     <>
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground"
+        data-testid="topology-device-counts"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span>
+            Dispositivos: <strong className="mono">{deviceSummary.total}</strong>{" "}
+            ({deviceSummary.online} en línea)
+          </span>
+          <span>Browser: {deviceSummary.browser}</span>
+          <span>Native: {deviceSummary.native}</span>
+          {deviceSummary.vlans.map((vlanId) => {
+            const palette = vlanColor(vlanId);
+            return (
+              <Badge key={vlanId} tone={palette.badgeTone}>
+                VLAN {vlanId}
+              </Badge>
+            );
+          })}
+        </div>
+        {latestActivity && (
+          <span
+            className="mono text-[11px]"
+            data-testid="topology-activity-indicator"
+          >
+            Última trama: {latestActivity.frameType}
+            {latestActivity.sequenceNumber !== null
+              ? ` #${latestActivity.sequenceNumber}`
+              : ""}{" "}
+            ({latestActivity.sourceNodeId ?? "?"} →{" "}
+            {latestActivity.targetNodeIds.join(", ") || "VLAN"})
+          </span>
+        )}
+      </div>
+
       <div className={`topology ${large ? "large" : ""}`}>
         <ReactFlow
           nodes={nodes}
@@ -150,21 +237,107 @@ export function NetworkTopology({
           maxZoom={2}
           nodesDraggable
           onNodeClick={(_, node) => {
-            const agent = node.data.agent;
-            if (agent) onSelect?.(agent);
+            if (node.data.kind === "agent" && node.data.agent) {
+              setSelectedKind("agent");
+              setSelectedAgentId(node.data.agent.id);
+              onSelect?.(node.data.agent);
+            } else {
+              setSelectedKind(node.data.kind);
+              setSelectedAgentId(null);
+            }
           }}
         >
           <Background gap={19} size={1} color="var(--border)" />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
+
       <div className="legend">
         <span>
-          <i className="legend-line logical" /> Logical NFP connection
+          <i className="legend-line" /> Enlace físico declarado (WLAN / AP)
         </span>
-        <span className="text-warning">Dashed = directed flow paused</span>
-        <span className="text-muted-foreground">Not a physical WLAN map</span>
+        <span>
+          <i className="legend-line logical" /> Enlace lógico NFP (color por VLAN)
+        </span>
+        <span className="text-warning">Discontinuo amarillo = flujo pausado</span>
+        <span className="text-muted-foreground">
+          No es un mapa físico de radio WLAN · Clic en un nodo para inspeccionar
+        </span>
       </div>
+
+      {selectedKind === "ap" && (
+        <div
+          className="border-t border-border bg-background/60 px-4 py-3 text-xs"
+          data-testid="topology-node-inspector"
+        >
+          <strong className="text-foreground">AP físico declarado: {apName}</strong>
+          <p className="mt-1 text-muted-foreground">
+            Infraestructura física Wi‑Fi/Ethernet declarada sobre la que los
+            dispositivos alcanzan al Servidor NetForge por WebSocket. El switching
+            de tramas NFP ocurre en la capa lógica del Servidor, no en este AP.
+          </p>
+        </div>
+      )}
+
+      {selectedKind === "server" && (
+        <div
+          className="border-t border-border bg-background/60 px-4 py-3 text-xs"
+          data-testid="topology-node-inspector"
+        >
+          <strong className="text-foreground">
+            Servidor NetForge · Switch lógico NFP
+          </strong>
+          <p className="mt-1 text-muted-foreground">
+            Recibe tramas binarias NFP sobre WebSocket, aprende direcciones MAC
+            virtuales en memoria, segmenta por VLAN lógica y reenvía o inunda
+            tramas según la tabla MAC activa.
+          </p>
+          <Details
+            items={{
+              "Agentes conectados": deviceSummary.total,
+              "MACs aprendidas": data.metrics.learnedMacs,
+              "Tramas observadas": data.metrics.frames,
+              "Tramas reenviadas": data.metrics.forwarded,
+              "Copias por inundación": data.metrics.flooded,
+              "Descartes VLAN": data.serverMetricDetails.vlanDrops,
+            }}
+          />
+        </div>
+      )}
+
+      {selectedKind === "agent" && inspectedAgent && !onSelect && (
+        <div
+          className="border-t border-border bg-background/60 px-4 py-3 text-xs"
+          data-testid="topology-node-inspector"
+        >
+          <strong className="text-foreground">
+            Nodo seleccionado: {inspectedAgent.id}
+          </strong>
+          <Details
+            items={{
+              "Node ID": inspectedAgent.id,
+              "MAC virtual": inspectedAgent.mac,
+              VLAN: inspectedAgent.vlan,
+              Sesión: inspectedAgent.sessionId ?? "No disponible",
+              "IP observada": inspectedAgent.ip,
+              "Tipo de cliente": translateClientType(inspectedAgent.clientType),
+              Estado: translateNodeStatus(inspectedAgent.status),
+              "RTT promedio": valueWithUnit(
+                typeof inspectedTelemetry?.metrics?.["average_rtt_ms"] ===
+                  "number"
+                  ? inspectedTelemetry.metrics["average_rtt_ms"]
+                  : null,
+                "ms",
+              ),
+              Retransmisiones:
+                inspectedTelemetry?.metrics?.["retransmissions"] ??
+                "No reportado",
+              "Errores CRC":
+                inspectedTelemetry?.metrics?.["crc_errors"] ?? "No reportado",
+            }}
+          />
+        </div>
+      )}
     </>
   );
 }

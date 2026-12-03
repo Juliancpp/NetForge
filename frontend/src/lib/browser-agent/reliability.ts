@@ -21,6 +21,8 @@ interface MutableTransmission {
   frameType: NfpFrame["frameType"];
   payloadBytes: number;
   createdAt: number;
+  createdWallClockAt: number;
+  applicationLabel: string | null;
   attemptCount: number;
   retryCount: number;
   state: TransmissionState;
@@ -47,6 +49,7 @@ export interface StartTransmission {
   destinationMac: string;
   frame: NfpFrame;
   raw: Uint8Array;
+  applicationLabel?: string | null;
 }
 
 function publicTransmission(value: MutableTransmission): BrowserTransmission {
@@ -61,6 +64,8 @@ function publicTransmission(value: MutableTransmission): BrowserTransmission {
     frameType: value.frameType,
     payloadBytes: value.payloadBytes,
     createdAt: value.createdAt,
+    createdWallClockAt: value.createdWallClockAt,
+    applicationLabel: value.applicationLabel,
     attemptCount: value.attemptCount,
     retryCount: value.retryCount,
     state: value.state,
@@ -101,6 +106,8 @@ export class StopAndWaitController {
       frameType: input.frame.frameType,
       payloadBytes: input.frame.payload.length,
       createdAt: now,
+      createdWallClockAt: Date.now(),
+      applicationLabel: input.applicationLabel ?? null,
       attemptCount: 1,
       retryCount: 0,
       state: "WAITING_ACK",

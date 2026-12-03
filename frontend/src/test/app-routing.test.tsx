@@ -29,6 +29,7 @@ describe("App routing", () => {
     const paths = [
       "/server/classroom",
       "/server/topology",
+      "/server/flow",
       "/server/agents",
       "/server/mac-table",
       "/server/vlans",
@@ -50,6 +51,6 @@ describe("App routing", () => {
 
   it("shows the real API indicator by default", () => {
     render(<DemoBadge />);
-    expect(screen.getByText("REAL API")).toBeInTheDocument();
+    expect(screen.getByText("API REAL")).toBeInTheDocument();
   });
 });
